@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+/*
+  Accent gold is provisional and needs Black Owl brand confirmation.
+  Placeholder hex: #C6A667
+*/
+:root {
+  --background: #000000;
+  --surface: #141414;
+  --surface-elevated: #1c1c1c;
+  --border: #2a2a2a;
+  --border-subtle: #1f1f1f;
+  --foreground: #f2f2f2;
+  --muted: #a3a3a3;
+  --accent: #c6a667;
+  --accent-foreground: #000000;
+  --ring: #c6a667;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-ring: var(--ring);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

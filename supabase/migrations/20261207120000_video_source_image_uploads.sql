@@ -1,6 +1,5 @@
 -- Allow authenticated I2V requests to use a validated, owner-scoped private image upload.
 -- Existing Generation History source validation and RPC grants remain unchanged.
-BEGIN;
 
 CREATE OR REPLACE FUNCTION public.create_video_generation_job(
   p_project_id uuid,
@@ -127,9 +126,9 @@ BEGIN
       OR v_source_upload.metadata ->> 'mimetype' NOT IN ('image/png', 'image/jpeg')
       OR (v_source_upload.metadata ->> 'mimetype' = 'image/png' AND v_source_upload.name !~ '[.]png$')
       OR (v_source_upload.metadata ->> 'mimetype' = 'image/jpeg' AND v_source_upload.name !~ '[.]jpg$')
-      OR CASE WHEN (v_source_upload.metadata ->> 'size') ~ '^[1-9][0-9]{0,7}$'
+      OR (CASE WHEN (v_source_upload.metadata ->> 'size') ~ '^[1-9][0-9]{0,7}$'
         THEN (v_source_upload.metadata ->> 'size')::bigint NOT BETWEEN 1 AND 26214400
-        ELSE true END THEN
+        ELSE true END) THEN
       RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'The source image is unavailable';
     END IF;
   END IF;
@@ -162,5 +161,3 @@ BEGIN
   ) RETURNING *;
 END;
 $$;
-
-COMMIT;

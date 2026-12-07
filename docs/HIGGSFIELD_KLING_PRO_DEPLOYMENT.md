@@ -1,0 +1,17 @@
+# Kling 2.5 Turbo Pro I2V deployment notes
+
+For the Vercel and Supabase staging project setup, environment classification, and smoke-test checklist, see [Vercel staging deployment](VERCEL_STAGING_DEPLOYMENT.md).
+
+The Generator can submit an authenticated `higgsfield-kling-25-pro-i2v` job. A forward migration, `20261207100000_higgsfield_kling_pro_video_lifecycle.sql`, enables the model pair; `20261207110000_higgsfield_delivery_metadata.sql` adds exact-request replay storage, provider metadata, cancellation-race handling, and durable webhook receipts. Both migrations are code-only until reviewed, applied, and verified against the intended database. Do not run the worker before that verification.
+
+The Higgsfield API credential remains server-side in `HF_CREDENTIALS` (`key-id:key-secret`). Configure `HIGGSFIELD_VIDEO_OUTPUT_HOSTS` as a comma-separated list of exact DNS hostnames only after verifying the actual output host from current official documentation or an authorized provider response. Wildcards, ports, IP literals, and arbitrary URLs are rejected. The official Kling Pro docs show `video.url` with a placeholder hostname and do not specify a stable output CDN hostname; until the exact host is verified and configured, the route refuses submissions.
+
+Input images must be completed image outputs owned by the signed-in user. The worker creates a five-minute signed URL from the private `generation-results` bucket and sends it server-to-server to Higgsfield. Before the submission POST, the exact endpoint and JSON body are recorded in a service-role-only table so an ambiguous retry can reuse the same idempotency key and payload. That row contains a temporary signed source URL and is deleted after provider acceptance or terminal failure. Completed video bytes are fetched only from the exact configured host, without redirects, checked for MP4 MIME/signature and a 50 MiB maximum, then written to the private bucket. The API returns only a short-lived signed Storage URL to the authenticated owner.
+
+## Worker scheduling and webhooks
+
+Deploy the authenticated `POST /api/internal/video-worker` endpoint behind a scheduler that supplies `Authorization: Bearer <STO_VIDEO_WORKER_TOKEN>` and JSON `{"lane":"submit"}` or `{"lane":"poll"}`. Use independent scheduler concurrency settings for the two lanes, based on the limits confirmed for the Higgsfield account; no account concurrency limit is assumed by this application. Database leases prevent two workers from claiming the same job. Keep scheduler request timeouts below the 90-second lease and invoke each lane frequently enough to meet product latency needs.
+
+Webhooks are optional; polling remains the recovery path. To enable them, set `HF_WEBHOOK_URL` to the deployed HTTPS `/api/webhooks/higgsfield` URL and configure `HF_WEBHOOK_SECRET` from Higgsfield. During key rotation, `HF_WEBHOOK_PREVIOUS_SECRET` can temporarily hold the prior signing secret. The route verifies the raw body with Standard Webhooks, checks timestamp/signature, stores only a deduplication receipt and payload hash, and wakes the leased poll worker. It never trusts or fetches a webhook output URL and acknowledges only after durable receipt storage succeeds. The migration that creates this receipt table must be applied first.
+
+No migration is applied by this change. No Higgsfield account access, credentials, webhook delivery, scheduler setup, output-host allowlist, or real generation is verified. Do not configure a guessed output hostname to bypass the allowlist.

@@ -1,10 +1,53 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-import { getSupabaseConfig } from "@/lib/supabase/env";
+import {
+  getSupabaseConfig,
+  MissingSupabaseConfigError,
+} from "@/lib/supabase/env";
+import {
+  DEVELOPMENT_PREVIEW_COOKIE,
+  isDevelopmentPreviewEnabled,
+} from "@/lib/development-preview-shared";
 
 export async function proxy(request: NextRequest) {
-  const { url, publishableKey } = getSupabaseConfig();
+  if (
+    isDevelopmentPreviewEnabled(
+      process.env.NODE_ENV,
+      request.cookies.get(DEVELOPMENT_PREVIEW_COOKIE)?.value,
+    )
+  ) {
+    const response = NextResponse.next({ request });
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  }
+
+  if (request.nextUrl.pathname.replace(/\/$/, "") === "/login") {
+    return NextResponse.next();
+  }
+
+  let config: ReturnType<typeof getSupabaseConfig>;
+  try {
+    config = getSupabaseConfig();
+  } catch (error) {
+    if (error instanceof MissingSupabaseConfigError) {
+      return new NextResponse(
+        "Authentication is temporarily unavailable. Please contact an administrator.",
+        {
+          status: 503,
+          headers: {
+            "Cache-Control": "private, no-store",
+            Pragma: "no-cache",
+            Expires: "0",
+          },
+        },
+      );
+    }
+
+    throw error;
+  }
+
+  const { url, publishableKey } = config;
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(url, publishableKey, {

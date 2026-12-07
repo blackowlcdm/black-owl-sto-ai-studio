@@ -1,48 +1,86 @@
 @import "tailwindcss";
 
-/*
-  Accent gold is provisional and needs Black Owl brand confirmation.
-  Placeholder hex: #C6A667
-*/
 :root {
-  --background: #000000;
-  --surface: #141414;
-  --surface-elevated: #1c1c1c;
+  --background: #111315;
+  --surface: #1b1e20;
+  --surface-elevated: #222529;
+  --primary-action: #c8f169;
+  --primary-action-foreground: #111315;
+  --brand-accent: #c5a36a;
+  --text-primary: #f2f3ef;
+  --text-secondary: #b0b4b8;
+  --text-muted: #858a90;
   --border: #2a2a2a;
   --border-subtle: #1f1f1f;
-  --foreground: #f2f2f2;
-  --muted: #a3a3a3;
-  --accent: #c6a667;
-  --accent-foreground: #000000;
-  --ring: #c6a667;
+  --focus-ring: var(--brand-accent);
+
+  --radius-small: 4px;
+  --radius-medium: 8px;
+  --radius-large: 12px;
+  --radius-extra-large: 16px;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-surface: var(--surface);
   --color-surface-elevated: var(--surface-elevated);
+  --color-primary-action: var(--primary-action);
+  --color-primary-action-foreground: var(--primary-action-foreground);
+  --color-brand-accent: var(--brand-accent);
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--text-secondary);
   --color-border: var(--border);
   --color-border-subtle: var(--border-subtle);
-  --color-foreground: var(--foreground);
-  --color-muted: var(--muted);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-ring: var(--ring);
+  --color-focus-ring: var(--focus-ring);
+  --color-foreground: var(--text-primary);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--brand-accent);
+  --color-ring: var(--focus-ring);
+  --font-heading: var(--font-space-grotesk);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-  --radius-sm: 0.25rem;
-  --radius-md: 0.5rem;
+
+  --text-display: 2.25rem;
+  --text-display--line-height: 2.75rem;
+  --text-h1: 1.75rem;
+  --text-h1--line-height: 2.25rem;
+  --text-h2: 1.375rem;
+  --text-h2--line-height: 1.875rem;
+  --text-h3: 1.125rem;
+  --text-h3--line-height: 1.625rem;
+  --text-body-large: 1rem;
+  --text-body-large--line-height: 1.5rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.25rem;
+  --text-ui: 0.8125rem;
+  --text-ui--line-height: 1.125rem;
+  --text-small: 0.75rem;
+  --text-small--line-height: 1rem;
+  --text-caption: 0.6875rem;
+  --text-caption--line-height: 1rem;
+
+  --radius-sm: var(--radius-small);
+  --radius-md: var(--radius-medium);
+  --radius-lg: var(--radius-large);
+  --radius-xl: var(--radius-extra-large);
 }
 
 @layer base {
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-space-grotesk);
+    font-weight: 600;
+  }
+
   html,
   body {
     background-color: var(--background);
-    color: var(--foreground);
+    color: var(--text-primary);
   }
 
   *:focus-visible {
-    outline: 2px solid var(--ring);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
 

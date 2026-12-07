@@ -1,6 +1,6 @@
 # Black Owl STO AI Studio
 
-Internal web application for Black Owl’s visual team. This repository currently contains the project foundation only: Next.js App Router, TypeScript, Tailwind CSS, a dark studio shell, and local validation scripts.
+Internal creative-production application for Black Owl’s Visual Support and entertainment venue visuals. The product direction is AI Image-to-Video; image generation is a supporting workflow for source-image creation. The current code includes a Next.js App Router shell, authentication, Project Management, an image-only Gemini Generator, an Asset Library, a Prompt Library, and a development-only Preview Mode. Video generation is not implemented.
 
 ## Requirements
 
@@ -30,17 +30,30 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Environment
 
-Copy [`.env.example`](.env.example) to `.env.local` only if you need local overrides. Do not commit secrets. Integration variables (Supabase, Google Drive, Inngest, Higgsfield) are not used in this phase.
+Supabase SSR authentication and server-side authorization are implemented. The Project Management, AI Generation, and Prompt Library migrations are local and have not been applied to a hosted database. Prompt templates support image and video/motion types; video-specific direction is stored as extensible workflow metadata only. Image generation also requires a configured Gemini API key. Higgsfield video endpoint schemas are currently disabled; `HF_CREDENTIALS` must remain server-only and does not enable generation. Configure local values using [`.env.example`](.env.example); never commit secrets.
 
 ## Design tokens
 
-The UI is dark-only: pure black canvas, dark-gray panels, white/gray type, and restrained gold accents.
+The UI uses a dark palette defined in `src/app/globals.css`:
 
-The gold accent hex (`#C6A667`) is **provisional** and needs Black Owl brand confirmation before it is treated as final.
+- Canvas: `#111315`
+- Surface: `#1B1E20`
+- Elevated surface: `#222529`
+- Primary action: `#C8F169`
+- Primary text: `#F2F3EF`
+- Secondary text: `#B0B4B8`
+- Muted text: `#858A90`
+- Gold accent: `#C5A36A` (**provisional**)
 
-## Out of scope (later phases)
+The Dashboard data is illustrative and not connected to a backend. Projects, image generation, and saved prompts require the corresponding Supabase migrations and configured credentials before runtime use. Asset Library images reuse generation result metadata and private storage. Development Preview uses mock data and disables persistence and generation. Queue, Review Studio, video generation, and administration sidebar destinations remain unavailable.
 
-- Supabase, Google Drive, Inngest, and Higgsfield
-- Authentication, feature routes, and real navigation
+## Not yet implemented
+
+- Applying and validating the database migrations in a disposable Supabase project
+- Runtime verification of project persistence and Gemini generation
+- Durable background job processing, batch generation, and generation cancellation
+- Image-to-Video provider integration and execution
+- Review workflows and other feature routes
+- Google Drive, Inngest, and Higgsfield integrations
 - GitHub Actions CI
 - Deployment

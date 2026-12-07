@@ -1,7 +1,69 @@
 # Supabase database setup
 
-The migration in `migrations/` is prepared for review only. It has **not** been
-applied to a hosted database.
+The migrations in `migrations/` are prepared for review only. They have **not**
+been applied to a hosted database or validated against a live Supabase project.
+
+The generation migration depends on the profile and project schemas. It adds
+generation-job RLS and a private `generation-results` Storage bucket. Apply and
+validate migrations in order in a disposable/staging project before relying on
+the feature.
+
+The Prompt Library migrations add workspace-readable `prompt_templates`, a
+separate user-owned `prompt_template_favorites` relation, and additive
+`prompt_type` / `workflow_settings` fields. `prompt_type` distinguishes image
+source-creation prompts from video/motion prompts intended for the future
+Image-to-Video workflow. The object-valued JSONB settings field holds
+workflow-specific metadata such as motion direction, camera movement, loop
+instructions, duration, and aspect ratio, and can accept future parameters
+without adding columns. Generated media and execution state do not belong in
+reusable prompt templates. This preserves the existing RLS architecture and
+does not implement video generation.
+
+These migrations depend on the profile authorization schema and are
+review-only; do not apply them remotely without the staging review and
+verification described here.
+
+## Generation job lifecycle authorization
+
+The corrective migrations `20261127100000_generation_job_lifecycle_hardening.sql`
+and `20261203140000_generation_job_rpc_postgrest_auth.sql` revoke authenticated
+column-level updates for job lifecycle/result fields and expose
+`public.transition_generation_job`. The later migration moves the original
+implementation into `black_owl_private` and replaces the public RPC with a
+narrow `SECURITY DEFINER` wrapper. The wrapper validates both `auth.role()`
+and `auth.jwt()->>'role'` as `service_role`, then sets the legacy role setting
+internally before invoking the private implementation. It is executable only
+by `service_role`; the private implementation is not executable by API roles.
+The implementation checks that the server-supplied actor has an active profile
+and owns the job (or is an Admin), and accepts only `queued → processing`,
+`queued/processing → failed`, and `processing → completed` transitions.
+Completion metadata must contain job-scoped image paths and the expected image
+fields.
+
+The generation API verifies the caller with `getAuthState` before using the
+server-only Supabase service client. `SUPABASE_SERVICE_ROLE_KEY` is required
+for lifecycle transitions and private Storage uploads/cleanup; it must remain
+server-side and must never be exposed to browser code. The route uses this
+client only for the lifecycle RPC and generation output object operations.
+Ordinary authenticated clients retain read access under the existing job and
+Storage policies but cannot update lifecycle fields, upload, delete, or alter
+generation output objects. A restrictive Storage read policy also prevents a
+separate permissive policy from exposing an output before its job is complete.
+
+The service-role key is a broad Supabase credential. Keep its use inside the
+server route and the `server-only` helper; do not use it for general table
+queries or profile writes. The wrapper checks the role from PostgREST's
+verified JWT context. A disposable local probe confirmed that `auth.role()`
+and `auth.jwt()->>'role'` report `service_role`, while the legacy individual
+role setting did not. The route supplies the actor ID only after verifying
+the user's session and active profile. Seven migrations and the pgTAP suites
+passed against disposable local Supabase project `sto-verify-20261203`; this
+does not establish hosted schema parity or production readiness.
+
+The hardening migration depends on the original generation-job migration and
+must be included in the same reviewed rollout before enabling the provider
+endpoint. Do not treat the original generation migration's direct-update or
+Storage policies as an acceptable intermediate deployed state.
 
 ## Authorization model
 
@@ -163,9 +225,10 @@ service-role key in browser code or a checked-in file.
 
 ## Verification plan
 
-This repository currently has no Supabase CLI, PostgreSQL client, or database
-test harness or configured migration runner, so its transaction behavior is
-not established here. **Do not apply this migration unless the selected
+The repository has a Supabase CLI package but no PostgreSQL client or running
+local database in the current development environment. The CLI has not been
+successfully run here, so transaction behavior and database-level assertions
+remain unverified. **Do not apply this migration unless the selected
 migration runner executes the entire file as one PostgreSQL transaction.**
 Confirm that runner behavior in its documentation and verify rollback on a
 disposable staging project before any other use. Do not add `BEGIN`/`COMMIT`

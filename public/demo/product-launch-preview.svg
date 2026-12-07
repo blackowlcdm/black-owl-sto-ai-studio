@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 720" fill="none">
+  <defs>
+    <linearGradient id="backdrop" x1="120" y1="80" x2="820" y2="690" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#34383A"/>
+      <stop offset="1" stop-color="#171A1C"/>
+    </linearGradient>
+    <linearGradient id="ceramic" x1="347" y1="215" x2="578" y2="581" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D9D4C9"/>
+      <stop offset="1" stop-color="#8D8B83"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#backdrop)" d="M0 0h960v720H0z"/>
+  <path d="M103 567h754v87H103z" fill="#262A2C"/>
+  <ellipse cx="474" cy="586" rx="211" ry="31" fill="#090A0A" fill-opacity=".52"/>
+  <path d="M377 280c0-45 38-82 85-82h30c47 0 85 37 85 82v243c0 37-30 67-67 67h-66c-37 0-67-30-67-67V280Z" fill="url(#ceramic)"/>
+  <path d="M413 220c0-18 15-33 33-33h62c18 0 33 15 33 33v24H413v-24Z" fill="#B5B1A7"/>
+  <path d="M412 334h132v120H412z" fill="#242728"/>
+  <path d="M435 368h86v5h-86zm0 20h61v4h-61z" fill="#C5A36A"/>
+  <circle cx="711" cy="208" r="77" fill="#C5A36A" fill-opacity=".1"/>
+  <path d="M176 539c24-68 69-104 120-121-3 62-34 111-120 121Z" fill="#69705B" fill-opacity=".8"/>
+  <path d="M176 539c42-41 79-75 120-121" stroke="#A5A58B" stroke-opacity=".65" stroke-width="2"/>
+</svg>

@@ -1,7 +1,7 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
-/node_modules
+node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -13,6 +13,13 @@
 # testing
 /coverage
 
+# generic build output and caches
+/dist/
+/.turbo/
+**/.cache/
+**/.parcel-cache/
+/.eslintcache
+
 # next.js
 /.next/
 /out/
@@ -22,18 +29,84 @@
 
 # misc
 .DS_Store
+
+# local environment files (keep the documented template)
+.env*
+!.env.example
+
+# credentials and private key material; keep source files unaffected
 *.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.der
+*.p7b
+*.p7c
+*.p8
+*.jks
+*.keystore
+*.ppk
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+id_ecdsa
+id_ecdsa.*
+id_dsa
+id_dsa.*
+**/.ssh/
+**/.aws/credentials
+**/.config/gcloud/application_default_credentials.json
+**/.docker/config.json
+**/.netrc
+**/.npmrc
+**/.pypirc
+**/credentials.json
+**/credentials.json5
+**/credentials.yaml
+**/credentials.yml
+**/credentials.toml
+**/credentials.ini
+**/credentials.conf
+**/credentials.cfg
+**/credentials
+**/secrets.json
+**/secrets.json5
+**/secrets.yaml
+**/secrets.yml
+**/secrets.toml
+**/secrets.ini
+**/secrets.conf
+**/secrets.cfg
+**/secrets
+**/.credentials
+**/.secrets
+**/client_secret*.json
+**/*credentials*.json
+**/*credentials*.yaml
+**/*credentials*.yml
+**/*credentials*.toml
+**/*secrets*.json
+**/*secrets*.yaml
+**/*secrets*.yml
+**/*secrets*.toml
+**/*service-account*.json
+**/firebase-adminsdk-*.json
+**/application_default_credentials.json
+
+# local operating-system artifact
+/NUL
+
+# Supabase Studio scratch queries are local workspace artifacts
+/supabase/snippets/
 
 # debug
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
-
-# env files (can opt-in for committing if needed)
-.env*
-!.env.example
-.env.local
 
 # vercel
 .vercel

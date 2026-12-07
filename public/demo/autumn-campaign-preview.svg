@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 720" fill="none">
+  <defs>
+    <linearGradient id="background" x1="120" y1="70" x2="830" y2="680" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D2B994"/>
+      <stop offset="1" stop-color="#55483A"/>
+    </linearGradient>
+    <linearGradient id="bottle" x1="354" y1="206" x2="564" y2="565" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#BD8052"/>
+      <stop offset="1" stop-color="#4F382B"/>
+    </linearGradient>
+    <linearGradient id="stone" x1="153" y1="546" x2="772" y2="666" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D9CBB8"/>
+      <stop offset="1" stop-color="#A8947C"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#background)" d="M0 0h960v720H0z"/>
+  <circle cx="769" cy="170" r="115" fill="#F2D8A7" fill-opacity=".26"/>
+  <path d="M0 523c156-62 267-50 422 9 170 65 341 69 538 2v186H0V523Z" fill="#4B4035" fill-opacity=".42"/>
+  <ellipse cx="474" cy="600" rx="283" ry="48" fill="#2C251F" fill-opacity=".3"/>
+  <path d="M178 500c0-22 18-40 40-40h524c22 0 40 18 40 40v88H178v-88Z" fill="url(#stone)"/>
+  <path d="M352 279c0-31 25-56 56-56h132c31 0 56 25 56 56v239c0 25-20 45-45 45H397c-25 0-45-20-45-45V279Z" fill="url(#bottle)"/>
+  <path d="M414 211c0-18 15-33 33-33h54c18 0 33 15 33 33v24H414v-24Z" fill="#342920"/>
+  <path d="M401 335h145v115H401z" fill="#E8D7BD" fill-opacity=".9"/>
+  <path d="M422 365h103v6H422zm0 22h76v5h-76zm0 17h92v5h-92z" fill="#60513F" fill-opacity=".72"/>
+  <path d="M250 467c32-86 89-132 153-153-7 78-49 140-153 153Z" fill="#6F7650" fill-opacity=".9"/>
+  <path d="M680 474c-27-82-78-127-138-149 4 76 41 137 138 149Z" fill="#777B50" fill-opacity=".85"/>
+</svg>

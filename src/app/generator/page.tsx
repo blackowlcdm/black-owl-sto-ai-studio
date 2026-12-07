@@ -1,0 +1,141 @@
+import { requireActiveProfile } from "@/lib/auth";
+import { isDevelopmentPreview } from "@/lib/development-preview";
+import {
+  PREVIEW_GENERATION_HISTORY,
+  PREVIEW_PROMPTS,
+  PREVIEW_PROJECTS,
+} from "@/lib/development-preview-data";
+import { toGenerationJobView } from "@/lib/generation/results";
+import { isUuid } from "@/lib/prompts";
+import { createClient } from "@/lib/supabase/server";
+import type { PromptTemplateRow } from "@/lib/supabase/database.types";
+import { GeneratorWorkspace } from "./generator-workspace";
+
+type GeneratorPageProps = {
+  searchParams: Promise<{ projectId?: string; promptId?: string }>;
+};
+
+export default async function GeneratorPage({
+  searchParams,
+}: GeneratorPageProps) {
+  const {
+    projectId: requestedProjectId,
+    promptId: requestedPromptId,
+  } = await searchParams;
+  const previewMode = await isDevelopmentPreview();
+
+  if (previewMode) {
+    const projects = PREVIEW_PROJECTS.filter(
+      (project) => project.status === "active",
+    ).map(({ id, name }) => ({ id, name }));
+    const selectedProjectId = projects.some(
+      (project) => project.id === requestedProjectId,
+    )
+      ? requestedProjectId ?? null
+      : null;
+    const requestedPrompt = PREVIEW_PROMPTS.find(
+      (prompt) => prompt.id === requestedPromptId,
+    );
+    const selectedPrompt =
+      requestedPrompt?.prompt_type === "image" ? requestedPrompt : undefined;
+    const promptLoadError =
+      requestedPromptId && requestedPrompt?.prompt_type === "video"
+        ? "Saved video prompts are not loaded into the Image workflow. Switch to Image-to-Video to enter the motion prompt."
+        : requestedPromptId && !requestedPrompt
+          ? "That sample prompt could not be found."
+          : null;
+
+    return (
+      <GeneratorWorkspace
+        key={requestedPromptId ?? "default"}
+        databaseError={null}
+        initialProjectId={selectedProjectId}
+        initialResults={PREVIEW_GENERATION_HISTORY}
+        initialPrompt={selectedPrompt?.prompt ?? ""}
+        initialNegativePrompt={selectedPrompt?.negative_prompt ?? ""}
+        promptLoadError={promptLoadError}
+        promptSourceId={requestedPromptId ?? null}
+        previewMode
+        projects={projects}
+      />
+    );
+  }
+
+  const supabase = await createClient();
+  const profile = await requireActiveProfile(supabase);
+
+  let projectsQuery = supabase
+    .from("projects")
+    .select("id, name")
+    .eq("status", "active")
+    .order("name", { ascending: true });
+
+  if (profile.role === "operator") {
+    projectsQuery = projectsQuery.eq("owner_id", profile.userId);
+  }
+
+  const [projectsResult, jobsResult] = await Promise.all([
+    projectsQuery,
+    supabase
+      .from("generation_jobs")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(8),
+  ]);
+
+  const projects = projectsResult.data ?? [];
+  const jobs = jobsResult.data ?? [];
+  const results = await Promise.all(
+    jobs.map((job) => toGenerationJobView(supabase, job)),
+  );
+  const selectedProjectId = projects.some(
+    (project) => project.id === requestedProjectId,
+  )
+    ? requestedProjectId ?? null
+    : null;
+  let selectedPrompt: PromptTemplateRow | null = null;
+  let promptLoadError: string | null = null;
+
+  if (requestedPromptId) {
+    if (!isUuid(requestedPromptId)) {
+      promptLoadError = "That saved prompt could not be found.";
+    } else {
+      const { data: prompt, error } = await supabase
+        .from("prompt_templates")
+        .select("*")
+        .eq("id", requestedPromptId)
+        .maybeSingle();
+
+      if (error) {
+        console.error("Saved prompt could not be loaded in Generator.", error.code);
+        promptLoadError = "Saved prompt could not be loaded. Try again from Prompt Library.";
+      } else if (prompt && prompt.prompt_type === "video") {
+        promptLoadError =
+          "Saved video prompts are not loaded into the Image workflow. Switch to Image-to-Video to enter the motion prompt.";
+      } else if (prompt) {
+        selectedPrompt = prompt;
+      } else {
+        promptLoadError = "That saved prompt could not be found.";
+      }
+    }
+  }
+
+  return (
+    <GeneratorWorkspace
+      key={requestedPromptId ?? "default"}
+      databaseError={
+        projectsResult.error || jobsResult.error
+          ? "Generation data could not be loaded. Confirm the Project and AI Generation migrations are applied."
+          : null
+      }
+      initialProjectId={selectedProjectId}
+      initialResults={results}
+      initialPrompt={selectedPrompt?.prompt ?? ""}
+      initialNegativePrompt={selectedPrompt?.negative_prompt ?? ""}
+      promptLoadError={promptLoadError}
+      promptSourceId={requestedPromptId ?? null}
+      projects={projects}
+      previewMode={false}
+    />
+  );
+}

@@ -5,6 +5,7 @@ import {
   getSupabaseConfig,
   MissingSupabaseConfigError,
 } from "@/lib/supabase/env";
+import { getStagingAuthDiagnostic } from "@/lib/supabase/staging-auth-diagnostics";
 import {
   DEVELOPMENT_PREVIEW_COOKIE,
   isDevelopmentPreviewEnabled,
@@ -31,6 +32,14 @@ export async function proxy(request: NextRequest) {
     config = getSupabaseConfig();
   } catch (error) {
     if (error instanceof MissingSupabaseConfigError) {
+      const diagnostic = getStagingAuthDiagnostic(error, {
+        VERCEL_ENV: process.env.VERCEL_ENV,
+        VERCEL_GIT_COMMIT_REF: process.env.VERCEL_GIT_COMMIT_REF,
+      });
+      if (diagnostic) {
+        console.error("[auth] Supabase configuration is unavailable in staging preview.", diagnostic);
+      }
+
       return new NextResponse(
         "Authentication is temporarily unavailable. Please contact an administrator.",
         {

@@ -203,9 +203,15 @@ export function createHiggsfieldVideoProvider(options: {
     return url.toString();
   }
 
-  function buildSubmission(input: { job: VideoJob; sourceUrl: string; idempotencyKey: string }): HiggsfieldSubmissionRequest {
+  function buildSubmission(input: { job: VideoJob; sourceUrl: string; endFrameUrl?: string | null; idempotencyKey: string }): HiggsfieldSubmissionRequest {
     if (!trustedHttpsUrl(input.sourceUrl, options.sourceHosts)) {
       throw new Error("The owned source image URL is not trusted for provider delivery.");
+    }
+    if (Boolean(input.job.endAsset) !== Boolean(input.endFrameUrl)) {
+      throw new Error("The end frame does not match the video job.");
+    }
+    if (input.endFrameUrl && !trustedHttpsUrl(input.endFrameUrl, options.sourceHosts)) {
+      throw new Error("The owned end frame URL is not trusted for provider delivery.");
     }
     if (!/^[\x21-\x7e]{1,255}$/.test(input.idempotencyKey)) {
       throw new Error("Higgsfield idempotency key is invalid.");
@@ -215,10 +221,11 @@ export function createHiggsfieldVideoProvider(options: {
     const model = getHiggsfieldI2vModel(input.job.modelId);
     if (!model) throw new Error("The video job model is not in the Higgsfield catalog.");
     const settings = Object.fromEntries(
-      Object.entries(input.job.settings ?? {}).filter(([key]) => key !== "sourceAsset"),
+      Object.entries(input.job.settings ?? {}).filter(([key]) => key !== "sourceAsset" && key !== "endAsset"),
     );
     const built = buildHiggsfieldI2vBody(model, {
       sourceUrl: input.sourceUrl,
+      endFrameUrl: input.endFrameUrl ?? null,
       prompt: input.job.prompt ?? "",
       settings,
     });
@@ -229,6 +236,7 @@ export function createHiggsfieldVideoProvider(options: {
   function parseStoredSubmission(input: {
     job: VideoJob;
     sourceUrl: string;
+    endFrameUrl?: string | null;
     idempotencyKey: string;
     requestUrl?: string;
     requestBody?: string;
@@ -243,13 +251,14 @@ export function createHiggsfieldVideoProvider(options: {
   }
 
   return {
-    prepareSubmission(input: { job: VideoJob; sourceUrl: string; idempotencyKey: string }) {
+    prepareSubmission(input: { job: VideoJob; sourceUrl: string; endFrameUrl?: string | null; idempotencyKey: string }) {
       return buildSubmission(input);
     },
 
     async submit(input: {
       job: VideoJob;
       sourceUrl: string;
+      endFrameUrl?: string | null;
       idempotencyKey: string;
       requestUrl?: string;
       requestBody?: string;

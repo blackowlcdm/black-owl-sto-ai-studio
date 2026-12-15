@@ -16,8 +16,8 @@ import {
 type ServiceClient = ReturnType<typeof createServiceClient>;
 type VideoRpcStatus = "submitted" | "processing" | "completed" | "failed" | "cancelled" | "retry" | "poll";
 
-function sourceFromSettings(settings: Record<string, unknown>) {
-  const source = settings.sourceAsset;
+function sourceFromSettings(settings: Record<string, unknown>, key: "sourceAsset" | "endAsset" = "sourceAsset") {
+  const source = settings[key];
   if (!source || typeof source !== "object" || Array.isArray(source)) {
     throw new Error("Video job source reference is invalid.");
   }
@@ -31,6 +31,9 @@ function sourceFromSettings(settings: Record<string, unknown>) {
 
 function asVideoJob(row: GenerationJobRow): VideoJob {
   const sourceAsset = sourceFromSettings(row.settings);
+  const endAsset = row.settings && Object.hasOwn(row.settings, "endAsset")
+    ? sourceFromSettings(row.settings, "endAsset")
+    : null;
   return {
     id: row.id,
     ownerId: row.user_id,
@@ -54,9 +57,59 @@ function asVideoJob(row: GenerationJobRow): VideoJob {
     cancelUnavailableAt: row.cancel_unavailable_at ? Date.parse(row.cancel_unavailable_at) : null,
     nextPollAt: Date.parse(row.available_at),
     sourceAsset,
+    endAsset,
     output: null,
     failure: row.error_message ? { code: "job_failed", message: row.error_message } : null,
   };
+}
+
+/**
+ * Signs a short-lived URL for a source image the actor owns: one of their
+ * completed generation outputs or their own uploaded source image.
+ */
+export async function signOwnedVideoSource(options: {
+  service: ServiceClient;
+  actorId: string;
+  assetId: string;
+  ttlSeconds: number;
+  allowedStorageHosts: readonly string[];
+}) {
+  const result = await createOwnedVideoSourceUrl({
+    actorId: options.actorId,
+    assetId: options.assetId,
+    allowedStorageHosts: options.allowedStorageHosts,
+    async getJob(jobId) {
+      const { data, error } = await options.service
+        .from("generation_jobs")
+        .select("*")
+        .eq("id", jobId)
+        .maybeSingle();
+      if (error) throw new Error("Could not validate the video source asset.");
+      return data;
+    },
+    async getUploadedSource(sourceId) {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sourceId)) return null;
+      const directory = `${options.actorId}/${sourceId}`;
+      const { data, error } = await options.service.storage.from("generation-results").list(directory, { limit: 2 });
+      if (error || !data || data.length !== 1) return null;
+      const candidate = data[0];
+      const mimeType = candidate.metadata?.mimetype;
+      const bytesValue = candidate.metadata?.size;
+      const bytes = typeof bytesValue === "number" ? bytesValue : Number(bytesValue);
+      if ((mimeType !== "image/png" && mimeType !== "image/jpeg") ||
+          candidate.name !== `1-${sourceId}.${mimeType === "image/png" ? "png" : "jpg"}` ||
+          !Number.isSafeInteger(bytes) || bytes < 1 || bytes > 25 * 1024 * 1024) return null;
+      return { path: `${directory}/${candidate.name}`, mimeType, bytes };
+    },
+    async createSignedUrl(path, expiresIn) {
+      const { data, error } = await options.service
+        .storage.from("generation-results")
+        .createSignedUrl(path, Math.min(options.ttlSeconds, expiresIn));
+      if (error || !data?.signedUrl) throw new Error("Could not create a temporary source URL.");
+      return data.signedUrl;
+    },
+  });
+  return result.url;
 }
 
 export function createSupabaseVideoJobStore(options: {
@@ -107,42 +160,24 @@ export function createSupabaseVideoJobStore(options: {
     },
 
     async getSourceUrl(job, ttlSeconds) {
-      const result = await createOwnedVideoSourceUrl({
+      return signOwnedVideoSource({
+        service: service(),
         actorId: job.ownerId,
         assetId: `${job.sourceAsset.jobId}-${job.sourceAsset.outputIndex}`,
+        ttlSeconds,
         allowedStorageHosts: options.allowedStorageHosts,
-        async getJob(jobId) {
-          const { data, error } = await service()
-            .from("generation_jobs")
-            .select("*")
-            .eq("id", jobId)
-            .maybeSingle();
-          if (error) throw new Error("Could not validate the video source asset.");
-          return data;
-        },
-        async getUploadedSource(sourceId) {
-          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sourceId)) return null;
-          const directory = `${job.ownerId}/${sourceId}`;
-          const { data, error } = await service().storage.from("generation-results").list(directory, { limit: 2 });
-          if (error || !data || data.length !== 1) return null;
-          const candidate = data[0];
-          const mimeType = candidate.metadata?.mimetype;
-          const bytesValue = candidate.metadata?.size;
-          const bytes = typeof bytesValue === "number" ? bytesValue : Number(bytesValue);
-          if ((mimeType !== "image/png" && mimeType !== "image/jpeg") ||
-              candidate.name !== `1-${sourceId}.${mimeType === "image/png" ? "png" : "jpg"}` ||
-              !Number.isSafeInteger(bytes) || bytes < 1 || bytes > 25 * 1024 * 1024) return null;
-          return { path: `${directory}/${candidate.name}`, mimeType, bytes };
-        },
-        async createSignedUrl(path, expiresIn) {
-          const { data, error } = await service()
-            .storage.from("generation-results")
-            .createSignedUrl(path, Math.min(ttlSeconds, expiresIn));
-          if (error || !data?.signedUrl) throw new Error("Could not create a temporary source URL.");
-          return data.signedUrl;
-        },
       });
-      return result.url;
+    },
+
+    async getEndFrameUrl(job, ttlSeconds) {
+      if (!job.endAsset) throw new Error("Video job has no end frame.");
+      return signOwnedVideoSource({
+        service: service(),
+        actorId: job.ownerId,
+        assetId: `${job.endAsset.jobId}-${job.endAsset.outputIndex}`,
+        ttlSeconds,
+        allowedStorageHosts: options.allowedStorageHosts,
+      });
     },
 
     async recordSubmission(job, _leaseToken, task) {

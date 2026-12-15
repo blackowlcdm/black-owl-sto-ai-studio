@@ -3,8 +3,9 @@
 // (read 2026-12-16; each entry links its page). Adding a model means adding an
 // entry here; the generic validator and request builder below do the rest.
 //
-// Batch 1 deliberately omits fields that need extra product work: end/last
-// frames, Kling elements, multi-shot prompts, and audio inputs. The prompt is
+// Batch 1 deliberately omits fields that need extra product work: Kling
+// elements, multi-shot prompts, and audio inputs. An optional end (last) frame
+// is supported where the model page documents one (endFrameField). The prompt is
 // always required by this app even where the provider marks it optional.
 
 export type HiggsfieldFieldSpec =
@@ -15,12 +16,17 @@ export type HiggsfieldFieldSpec =
   | { kind: "text"; label: string; maxLength: number; default: string }
   | { kind: "seed"; label: string; min: number; max: number };
 
+export const HIGGSFIELD_END_FRAME_FIELDS = ["last_frame_url", "last_image_url", "end_image_url"] as const;
+export type HiggsfieldEndFrameField = (typeof HIGGSFIELD_END_FRAME_FIELDS)[number];
+
 export type HiggsfieldI2vModel = {
   id: `higgsfield-${string}`;
   name: string;
   family: string;
   path: string;
   sourceField: "image_url" | "first_frame_url";
+  // Request field for an optional end (last) frame image; absent when unsupported.
+  endFrameField?: HiggsfieldEndFrameField;
   promptMinLength: number;
   promptMaxLength: number;
   fields: Readonly<Record<string, HiggsfieldFieldSpec>>;
@@ -98,18 +104,21 @@ export const HIGGSFIELD_I2V_MODELS: readonly HiggsfieldI2vModel[] = [
   {
     id: "higgsfield-kling-30-pro-i2v", name: "Kling 3.0 Pro", family: "Kling",
     path: "kling-video/v3.0/pro/image-to-video", sourceField: "image_url",
+    endFrameField: "last_image_url",
     promptMinLength: 1, promptMaxLength: 4000, fields: kling30Fields,
     docsUrl: `${DOCS}/kling-3/pro-image-to-video.md`,
   },
   {
     id: "higgsfield-kling-30-standard-i2v", name: "Kling 3.0 Standard", family: "Kling",
     path: "kling-video/v3.0/std/image-to-video", sourceField: "image_url",
+    endFrameField: "last_image_url",
     promptMinLength: 1, promptMaxLength: 4000, fields: kling30Fields,
     docsUrl: `${DOCS}/kling-3/standard-image-to-video.md`,
   },
   {
     id: "higgsfield-kling-30-4k-i2v", name: "Kling 3.0 4K", family: "Kling",
     path: "kling-video/v3.0/4k/image-to-video", sourceField: "image_url",
+    endFrameField: "last_image_url",
     promptMinLength: 1, promptMaxLength: 4000, fields: kling30Fields,
     docsUrl: `${DOCS}/kling-3/4k-image-to-video.md`,
   },
@@ -124,11 +133,12 @@ export const HIGGSFIELD_I2V_MODELS: readonly HiggsfieldI2vModel[] = [
     docsUrl: `${DOCS}/kling-3/turbo-image-to-video.md`,
   },
   {
-    id: "higgsfield-kling-o3-first-frame", name: "Kling O3 (first frame)", family: "Kling",
+    id: "higgsfield-kling-o3-first-frame", name: "Kling O3 (first/last frame)", family: "Kling",
     path: "kling-video/o3/first-last-frame", sourceField: "first_frame_url",
+    endFrameField: "last_frame_url",
     promptMinLength: 1, promptMaxLength: 4000,
     fields: {
-      mode: { kind: "enum", label: "Mode", values: ["std", "pro", "4k"], default: "pro" },
+      mode: { kind: "enum", label: "Quality mode", values: ["std", "pro", "4k"], default: "pro" },
       sound: { kind: "enum", label: "Sound", values: ["on", "off"], default: "off" },
       duration: { kind: "integer", label: "Duration (s)", min: 3, max: 15, default: 5 },
       aspect_ratio: { kind: "enum", label: "Aspect ratio", values: squareAspects, default: "16:9" },
@@ -136,11 +146,12 @@ export const HIGGSFIELD_I2V_MODELS: readonly HiggsfieldI2vModel[] = [
     docsUrl: `${DOCS}/kling-o3/first-last-frame.md`,
   },
   {
-    id: "higgsfield-kling-omni-first-frame", name: "Kling Omni (first frame)", family: "Kling",
+    id: "higgsfield-kling-omni-first-frame", name: "Kling Omni (first/last frame)", family: "Kling",
     path: "kling-video/omni/first-last-frame", sourceField: "first_frame_url",
+    endFrameField: "last_frame_url",
     promptMinLength: 1, promptMaxLength: 4000,
     fields: {
-      mode: { kind: "enum", label: "Mode", values: ["std", "pro"], default: "pro" },
+      mode: { kind: "enum", label: "Quality mode", values: ["std", "pro"], default: "pro" },
       duration: { kind: "enum", label: "Duration (s)", values: [5, 10], default: 5 },
       aspect_ratio: { kind: "enum", label: "Aspect ratio", values: squareAspects, default: "16:9" },
     },
@@ -149,6 +160,7 @@ export const HIGGSFIELD_I2V_MODELS: readonly HiggsfieldI2vModel[] = [
   {
     id: "higgsfield-seedance-20-i2v", name: "Seedance 2.0", family: "Seedance",
     path: "bytedance/seedance-2.0/image-to-video", sourceField: "image_url",
+    endFrameField: "end_image_url",
     promptMinLength: 1, promptMaxLength: 4000,
     fields: {
       duration: { kind: "integer", label: "Duration (s)", min: 4, max: 15, default: 5 },
@@ -160,6 +172,7 @@ export const HIGGSFIELD_I2V_MODELS: readonly HiggsfieldI2vModel[] = [
   {
     id: "higgsfield-seedance-25-i2v", name: "Seedance 2.5", family: "Seedance",
     path: "bytedance/seedance-2.5/image-to-video", sourceField: "image_url",
+    endFrameField: "end_image_url",
     promptMinLength: 1, promptMaxLength: 4000,
     fields: {
       duration: { kind: "integer", label: "Duration (s)", min: 4, max: 30, default: 5 },
@@ -185,6 +198,7 @@ export const HIGGSFIELD_I2V_MODELS: readonly HiggsfieldI2vModel[] = [
   {
     id: "higgsfield-wan-27-i2v", name: "Wan 2.7", family: "Wan",
     path: "wan/v2.7/image-to-video", sourceField: "image_url",
+    endFrameField: "end_image_url",
     promptMinLength: 1, promptMaxLength: 4000,
     fields: {
       duration: { kind: "integer", label: "Duration (s)", min: 2, max: 15, default: 5 },
@@ -198,12 +212,14 @@ export const HIGGSFIELD_I2V_MODELS: readonly HiggsfieldI2vModel[] = [
   {
     id: "higgsfield-wan-30-i2v", name: "Wan 3.0", family: "Wan",
     path: "alibaba/wan-3.0/image-to-video", sourceField: "image_url",
+    endFrameField: "end_image_url",
     promptMinLength: 1, promptMaxLength: 4000, fields: wan30Fields,
     docsUrl: `${DOCS}/wan-3/image-to-video.md`,
   },
   {
     id: "higgsfield-wan-30-prime-i2v", name: "Wan 3.0 Prime", family: "Wan",
     path: "alibaba/wan-3.0-prime/image-to-video", sourceField: "image_url",
+    endFrameField: "end_image_url",
     promptMinLength: 1, promptMaxLength: 4000, fields: wan30Fields,
     docsUrl: `${DOCS}/wan-3-prime/image-to-video.md`,
   },
@@ -222,6 +238,7 @@ export const HIGGSFIELD_I2V_MODELS: readonly HiggsfieldI2vModel[] = [
   {
     id: "higgsfield-ltx-25-fast-i2v", name: "LTX-2.5 Fast", family: "LTX",
     path: "lightricks/ltx-2.5/image-to-video/fast", sourceField: "image_url",
+    endFrameField: "end_image_url",
     promptMinLength: 2, promptMaxLength: 4000,
     fields: ltxFields([24, 25, 48, 50], ["720p", "1080p", "2k", "4k"]),
     docsUrl: `${DOCS}/ltx-2-5/image-to-video-fast.md`,
@@ -229,6 +246,7 @@ export const HIGGSFIELD_I2V_MODELS: readonly HiggsfieldI2vModel[] = [
   {
     id: "higgsfield-ltx-25-pro-i2v", name: "LTX-2.5 Pro", family: "LTX",
     path: "lightricks/ltx-2.5/image-to-video/pro", sourceField: "image_url",
+    endFrameField: "end_image_url",
     promptMinLength: 2, promptMaxLength: 4000,
     fields: ltxFields([24, 25, 50], ["720p", "1080p"]),
     docsUrl: `${DOCS}/ltx-2-5/image-to-video-pro.md`,
@@ -236,6 +254,7 @@ export const HIGGSFIELD_I2V_MODELS: readonly HiggsfieldI2vModel[] = [
   {
     id: "higgsfield-minimax-h3-i2v", name: "MiniMax H3", family: "MiniMax",
     path: "minimax/h3/image-to-video", sourceField: "image_url",
+    endFrameField: "end_image_url",
     promptMinLength: 1, promptMaxLength: 4000,
     fields: {
       duration: { kind: "integer", label: "Duration (s)", min: 5, max: 15, default: 5 },
@@ -256,6 +275,7 @@ export const HIGGSFIELD_I2V_MODELS: readonly HiggsfieldI2vModel[] = [
   {
     id: "higgsfield-pixverse-v6-i2v", name: "PixVerse V6", family: "PixVerse",
     path: "pixverse/v6/image-to-video", sourceField: "image_url",
+    endFrameField: "end_image_url",
     promptMinLength: 1, promptMaxLength: 4000,
     fields: {
       duration: { kind: "integer", label: "Duration (s)", min: 1, max: 15, default: 5 },
@@ -333,19 +353,22 @@ export function validateHiggsfieldI2vPrompt(model: HiggsfieldI2vModel, prompt: u
   return length >= model.promptMinLength && length <= model.promptMaxLength;
 }
 
-// Builds the exact provider request body. Callers must pass a source URL that
-// already passed the trusted-host check.
+// Builds the exact provider request body. Callers must pass source and end
+// frame URLs that already passed the trusted-host check. An end frame is
+// rejected for models that do not document one.
 export function buildHiggsfieldI2vBody(
   model: HiggsfieldI2vModel,
-  input: { sourceUrl: string; prompt: string; settings: unknown },
+  input: { sourceUrl: string; endFrameUrl?: string | null; prompt: string; settings: unknown },
 ): { ok: true; body: Record<string, unknown> } | { ok: false } {
   if (!validateHiggsfieldI2vPrompt(model, input.prompt)) return { ok: false };
   const settings = validateHiggsfieldI2vSettings(model, input.settings);
   if (!settings.ok) return { ok: false };
+  if (input.endFrameUrl && !model.endFrameField) return { ok: false };
   return {
     ok: true,
     body: {
       [model.sourceField]: input.sourceUrl,
+      ...(input.endFrameUrl && model.endFrameField ? { [model.endFrameField]: input.endFrameUrl } : {}),
       prompt: input.prompt.trim(),
       ...settings.settings,
     },

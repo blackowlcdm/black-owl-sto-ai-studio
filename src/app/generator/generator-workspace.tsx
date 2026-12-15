@@ -55,6 +55,11 @@ import {
   type HiggsfieldI2vModelId,
   type HiggsfieldSettings,
 } from "./higgsfield-video-settings";
+import {
+  HiggsfieldEndFramePicker,
+  type EndFrameOption,
+  type EndFrameSelection,
+} from "./higgsfield-end-frame-picker";
 
 type ProjectOption = Pick<ProjectRow, "id" | "name">;
 
@@ -222,6 +227,10 @@ type VideoMockRequest = {
   modelId: VideoGenerationModelId | HiggsfieldI2vModelId;
   modelLabel: string;
   providerSettings?: HiggsfieldSettings;
+  /** Set when a local image was already uploaded (for example by a cost estimate). */
+  uploadedSourceAssetId?: string;
+  /** Optional end (last) frame for Higgsfield models that support one. */
+  endFrame?: { name: string; assetId: string | null; file: File | null };
   duration: VideoDuration;
   aspectRatio: VideoAspectRatio;
   resolution: VideoResolution;
@@ -303,6 +312,18 @@ function createMockSvgDataUrl(
   };
 }
 
+/** Uploads a source image to private Storage and returns its asset id. */
+async function uploadSourceImage(file: File) {
+  const form = new FormData();
+  form.set("sourceImage", file);
+  const response = await fetch("/api/source-image-uploads", { method: "POST", body: form });
+  const uploaded = await response.json() as { sourceAssetId?: string; error?: string };
+  if (!response.ok || !uploaded.sourceAssetId) {
+    throw new Error(uploaded.error ?? "Source image upload failed.");
+  }
+  return uploaded.sourceAssetId;
+}
+
 function createGenerationState(
   phase: GenerationPhase = "idle",
   error: string | null = null,
@@ -364,8 +385,11 @@ function VideoWorkflow({
   const [higgsfieldValues, setHiggsfieldValues] = useState<HiggsfieldFormValues>(
     () => defaultHiggsfieldFormValues(defaultHiggsfieldModel),
   );
+  const [endFrame, setEndFrame] = useState<EndFrameSelection | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const localPreviewUrls = useRef(new Set<string>());
+  // Local picks uploaded once (estimate or generate), keyed by their local id.
+  const uploadedLocalSources = useRef(new Map<string, string>());
 
   useEffect(() => {
     const previewUrls = localPreviewUrls.current;
@@ -437,6 +461,13 @@ function VideoWorkflow({
   const higgsfieldModel =
     HIGGSFIELD_I2V_MODELS.find((model) => model.id === higgsfieldModelId) ?? defaultHiggsfieldModel;
   const activeModelLabel = isHiggsfieldModel ? higgsfieldModel.name : "mock";
+  const endFrameOptions: EndFrameOption[] = sourceImages.flatMap(({ key, result, image }) =>
+    image.url
+      ? [{ key, url: image.url, label: result.prompt, assetId: `${result.id}-${result.images.indexOf(image) + 1}` }]
+      : [],
+  );
+  // The end frame applies only while the chosen model documents one.
+  const activeEndFrame = isHiggsfieldModel && higgsfieldModel.endFrameField ? endFrame : null;
 
   async function handleGenerate() {
     if (isGenerating) {
@@ -485,6 +516,20 @@ function VideoWorkflow({
       modelId: isHiggsfieldModel ? higgsfieldModel.id : selectedModel.id,
       modelLabel: isHiggsfieldModel ? higgsfieldModel.name : selectedModel.label,
       ...(providerSettings ? { providerSettings } : {}),
+      ...(selectedLocalSource && uploadedLocalSources.current.has(selectedLocalSource.assetId)
+        ? { uploadedSourceAssetId: uploadedLocalSources.current.get(selectedLocalSource.assetId) }
+        : {}),
+      ...(activeEndFrame
+        ? {
+            endFrame: activeEndFrame.kind === "history"
+              ? { name: activeEndFrame.label, assetId: activeEndFrame.assetId, file: null }
+              : {
+                  name: activeEndFrame.label,
+                  assetId: uploadedLocalSources.current.get(activeEndFrame.localId) ?? null,
+                  file: activeEndFrame.file,
+                },
+          }
+        : {}),
       duration,
       aspectRatio,
       resolution,
@@ -496,6 +541,26 @@ function VideoWorkflow({
       sourceFile: selectedVideoSource.file,
       idempotencyKey: crypto.randomUUID(),
     });
+  }
+
+  async function resolveSourceAssetId() {
+    if (!selectedVideoSource) throw new Error("Select a source image first.");
+    if (!selectedLocalSource) return selectedVideoSource.assetId;
+    const cached = uploadedLocalSources.current.get(selectedLocalSource.assetId);
+    if (cached) return cached;
+    const uploadedId = await uploadSourceImage(selectedLocalSource.file);
+    uploadedLocalSources.current.set(selectedLocalSource.assetId, uploadedId);
+    return uploadedId;
+  }
+
+  async function resolveEndAssetId() {
+    if (!activeEndFrame) return null;
+    if (activeEndFrame.kind === "history") return activeEndFrame.assetId;
+    const cached = uploadedLocalSources.current.get(activeEndFrame.localId);
+    if (cached) return cached;
+    const uploadedId = await uploadSourceImage(activeEndFrame.file);
+    uploadedLocalSources.current.set(activeEndFrame.localId, uploadedId);
+    return uploadedId;
   }
 
   function handleLocalImageChange(event: ChangeEvent<HTMLInputElement>) {
@@ -979,6 +1044,20 @@ function VideoWorkflow({
         {isHiggsfieldModel ? (
           <HiggsfieldVideoSettings
             disabled={isGenerating}
+            hasSource={Boolean(selectedVideoSource)}
+            resolveSourceAssetId={resolveSourceAssetId}
+            resolveEndAssetId={resolveEndAssetId}
+            endFrameKey={activeEndFrame ? (activeEndFrame.kind === "history" ? activeEndFrame.key : activeEndFrame.localId) : ""}
+            endFrameSlot={higgsfieldModel.endFrameField ? (
+              <HiggsfieldEndFramePicker
+                disabled={isGenerating}
+                modelName={higgsfieldModel.name}
+                onLocalPreview={(url) => localPreviewUrls.current.add(url)}
+                onSelect={setEndFrame}
+                options={endFrameOptions}
+                selected={endFrame}
+              />
+            ) : null}
             modelId={higgsfieldModel.id}
             onModelChange={(model) => {
               setHiggsfieldModelId(model.id);
@@ -2125,15 +2204,21 @@ export function GeneratorWorkspace({
     try {
       let sourceAssetId = request.sourceAssetId;
       if (request.sourceKind === "upload") {
-        if (!request.sourceFile) throw new Error("Choose the source image again before submitting.");
-        const form = new FormData();
-        form.set("sourceImage", request.sourceFile);
-        const uploadResponse = await fetch("/api/source-image-uploads", { method: "POST", body: form });
-        const uploaded = await uploadResponse.json() as { sourceAssetId?: string; error?: string };
-        if (!uploadResponse.ok || !uploaded.sourceAssetId) {
-          throw new Error(uploaded.error ?? "Source image upload failed.");
+        if (request.uploadedSourceAssetId) {
+          sourceAssetId = request.uploadedSourceAssetId;
+        } else {
+          if (!request.sourceFile) throw new Error("Choose the source image again before submitting.");
+          sourceAssetId = await uploadSourceImage(request.sourceFile);
         }
-        sourceAssetId = uploaded.sourceAssetId;
+      }
+      let endAssetId: string | null = null;
+      if (request.endFrame) {
+        if (request.endFrame.assetId) {
+          endAssetId = request.endFrame.assetId;
+        } else {
+          if (!request.endFrame.file) throw new Error("Choose the end frame again before submitting.");
+          endAssetId = await uploadSourceImage(request.endFrame.file);
+        }
       }
       const response = await fetch("/api/video-jobs", {
         method: "POST",
@@ -2143,6 +2228,7 @@ export function GeneratorWorkspace({
           prompt: request.prompt,
           sourceKind: request.sourceKind,
           sourceAssetId,
+          ...(endAssetId ? { endAssetId } : {}),
           projectId: request.projectId,
           idempotencyKey: request.idempotencyKey,
           settings: request.providerSettings ?? {},

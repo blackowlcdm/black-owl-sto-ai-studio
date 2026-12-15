@@ -14,6 +14,8 @@ export async function createVideoGenerationJob(options: {
   sourceAssetId: string;
   sourceJobId: string;
   sourceOutputIndex: number;
+  // Optional end (last) frame; only for catalog models with an endFrameField.
+  endAsset?: { jobId: string; outputIndex: number } | null;
   // Already validated by the caller (the model catalog for Higgsfield jobs).
   settings: Readonly<Record<string, string | number | boolean>>;
   idempotencyKey: string;
@@ -22,9 +24,16 @@ export async function createVideoGenerationJob(options: {
     options.sourceAssetId !== `${options.sourceJobId}-${options.sourceOutputIndex}` ||
     !Number.isInteger(options.sourceOutputIndex) || options.sourceOutputIndex < 1 || options.sourceOutputIndex > 4
   ) throw new Error("The selected source asset is invalid.");
-  if (Object.hasOwn(options.settings, "sourceAsset")) throw new Error("Video settings cannot override the source asset.");
+  if (Object.hasOwn(options.settings, "sourceAsset") || Object.hasOwn(options.settings, "endAsset")) {
+    throw new Error("Video settings cannot override the source or end frame asset.");
+  }
+  if (options.endAsset && (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(options.endAsset.jobId) ||
+    !Number.isInteger(options.endAsset.outputIndex) || options.endAsset.outputIndex < 1 || options.endAsset.outputIndex > 4
+  )) throw new Error("The selected end frame asset is invalid.");
   const p_settings: Json = {
     sourceAsset: { jobId: options.sourceJobId, outputIndex: options.sourceOutputIndex },
+    ...(options.endAsset ? { endAsset: { jobId: options.endAsset.jobId, outputIndex: options.endAsset.outputIndex } } : {}),
     ...options.settings,
   };
   const { data, error } = await options.userClient.rpc("create_video_generation_job", {

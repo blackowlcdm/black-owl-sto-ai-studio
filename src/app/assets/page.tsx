@@ -348,7 +348,7 @@ export default async function AssetLibraryPage({
 
       <form
         action="/assets"
-        className="grid gap-3 rounded-md border border-border-subtle bg-surface p-4 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_140px_180px_180px_130px_140px_auto]"
+        className="grid gap-3 rounded-md border border-border-subtle bg-surface p-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[minmax(200px,1.4fr)_repeat(5,minmax(0,1fr))_auto]"
         method="get"
       >
         <div className="space-y-1.5">

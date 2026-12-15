@@ -117,6 +117,20 @@ export type Database = {
         };
         Relationships: [];
       };
+      audit_events: {
+        // Read-only for application roles: rows are written by the profile audit trigger.
+        Row: {
+          id: number;
+          event_type: string;
+          actor_id: string | null;
+          target_user_id: string;
+          details: Json;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       projects: {
         Row: ProjectRow;
         Insert: {

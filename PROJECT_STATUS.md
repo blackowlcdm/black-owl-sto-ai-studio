@@ -17,7 +17,7 @@ This status summarizes verified repository implementation. It is not a product s
 - **IMPLEMENTED:** Next.js 16 App Router, React 19, strict TypeScript, npm, and Tailwind CSS 4 foundation.
 - **IMPLEMENTED:** Dark design tokens and font setup in `src/app/globals.css` and `src/app/layout.tsx`.
 - **IMPLEMENTED:** App shell, collapsible sidebar, header, footer, and skip link.
-- **IMPLEMENTED:** Dashboard layout with disabled quick actions and explicit demo-data labeling.
+- **IMPLEMENTED AND LOCALLY VERIFIED (2026-12-15):** Dashboard reads real generation-job counts (total, completed, in progress, failed), recent active projects, and recent generations through the signed-in session (RLS; operators additionally scoped to their own records). Quick actions link to the Generator (image or `?workflow=video`), Projects, and Asset Library. Admins see a server-configuration panel that reports only whether settings are present, never values, and is not a live health check. Development Preview shows labeled preview data.
 - **IMPLEMENTED:** Reusable Button/IconButton, Input, Textarea, Badge, Skeleton, EmptyState, and ErrorState components.
 - **IMPLEMENTED:** Supabase SSR login/logout and active-profile/role enforcement for protected application routes.
 - **IMPLEMENTED:** Project list, create, detail, edit, archive, and restore workflows with server-side authorization.
@@ -32,9 +32,13 @@ This status summarizes verified repository implementation. It is not a product s
 - **IMPLEMENTED:** Prompt Library routes, validated CRUD actions, workspace search/filter/sort, per-user favorites, and Generator handoff.
 - **IMPLEMENTED:** Prompt templates distinguish image and video/motion types. Motion direction, camera movement, loop instructions, duration, aspect ratio, and future workflow settings are stored in an extensible JSONB object. The Generator offers a local still-preview simulation; provider-backed video generation is not implemented.
 
+- **IMPLEMENTED AND LOCALLY VERIFIED (2026-12-15):** Queue & History (`/queue`), Usage (`/usage`), Team & Users (`/team`, admin, read-only), Activity Logs (`/activity`, admin, account audit events), and Settings (`/settings`). Operators are scoped to their own jobs; admin pages re-check the role on the server before using the service client. Owner-only Cancel for active Higgsfield jobs uses the existing cancel API. See [`docs/BASELINE_RECONCILIATION.md`](docs/BASELINE_RECONCILIATION.md).
+- **FIXED, LOCALLY VERIFIED (2026-12-15):** `20261215090100_higgsfield_tables_service_role_least_privilege.sql` removes platform-default `UPDATE, TRUNCATE, REFERENCES, TRIGGER` from `service_role` on the two Higgsfield tables. pgTAP now pins exact `service_role` privileges per table (4 files, 65 assertions).
+- **NOT IMPLEMENTED:** Review Studio (needs an approved review data model), team management writes (needs an audited admin RPC), and usage costs (pricing unverified).
+
 ## Partial Work
 
-- **MOCKED:** Dashboard statistics, project list, recent activity, and system status are illustrative static data.
+- **FIXED, LOCALLY VERIFIED (2026-12-15):** Migration `20261215090000_generation_jobs_service_role_read.sql` grants `service_role` SELECT on `generation_jobs`. The video worker reads the table directly for source validation and cancellation checks, but `20261126173000` revoked all service-role privileges, so those reads failed with "permission denied" (exposed by `video_job_worker_foundation.test.sql`). Writes remain RPC-only. 13 migrations and 4 pgTAP files (56 assertions) pass on a disposable local stack. Not applied to staging.
 - **LOCALLY VERIFIED:** Seven migrations, including the new corrective RPC authorization migration, applied sequentially to the disposable local stack. The repository pgTAP suites passed 35/35 assertions. No remote project was accessed.
 - **PARTIALLY IMPLEMENTED:** Gemini image execution is represented by a server adapter but remains gated pending separate explicit activation. No real provider credentials, provider responses, or hosted Storage behavior were tested; the Generator UI uses local mock previews.
 - **PARTIALLY IMPLEMENTED:** Gemini and Higgsfield code foundations are represented in the registry. Gemini adapter/model settings and cost values are not live-verified; legacy Gemini cost metadata is marked unverified and is not displayable. Six Higgsfield video endpoint schema definitions have pure validators based on owner-supplied specifications, not independently verified provider documentation. All remain disabled; no Higgsfield generation adapter is registered. The older Seedance 2.5 text-to-video catalog placeholder also remains unavailable.

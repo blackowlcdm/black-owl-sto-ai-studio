@@ -1,8 +1,18 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
-import { Badge, type BadgeVariant } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { isDevelopmentPreview } from "@/lib/development-preview";
+
+import { Badge } from "@/components/ui/badge";
+import { ErrorState } from "@/components/ui/error-state";
 import { requireActiveProfile } from "@/lib/auth";
+import { loadDashboardData, type DashboardData } from "@/lib/dashboard";
+import { isDevelopmentPreview } from "@/lib/development-preview";
+import {
+  PREVIEW_GENERATION_HISTORY,
+  PREVIEW_PROJECTS,
+} from "@/lib/development-preview-data";
+import { formatDateTime, JOB_STATUS_DISPLAY } from "@/lib/job-status";
+import { createClient } from "@/lib/supabase/server";
+import type { GenerationJobStatus } from "@/lib/supabase/database.types";
 
 type QuickActionIconName = "image" | "video" | "projects" | "assets";
 
@@ -35,7 +45,7 @@ function QuickActionIcon({ name }: { name: QuickActionIconName }) {
   return (
     <svg
       aria-hidden="true"
-      className="size-4"
+      className="size-4 shrink-0"
       fill="none"
       viewBox="0 0 24 24"
       stroke="currentColor"
@@ -48,76 +58,91 @@ function QuickActionIcon({ name }: { name: QuickActionIconName }) {
   );
 }
 
-const quickActions: { label: string; icon: QuickActionIconName }[] = [
-  { label: "Generate Image", icon: "image" },
-  { label: "Generate Video", icon: "video" },
-  { label: "Browse Projects", icon: "projects" },
-  { label: "Browse Assets", icon: "assets" },
-];
-
-const overviewStats = [
-  { label: "Total Generations", value: "128", tone: "text-foreground" },
-  { label: "Completed", value: "104", tone: "text-primary-action" },
-  { label: "Processing", value: "16", tone: "text-accent" },
-  { label: "Failed", value: "8", tone: "text-red-300" },
-];
-
-const recentProjects: {
-  name: string;
-  details: string;
-  status: string;
-  statusVariant: BadgeVariant;
+const quickActions: {
+  label: string;
+  description: string;
+  href: string;
+  icon: QuickActionIconName;
 }[] = [
   {
-    name: "Autumn Campaign",
-    details: "14 assets · Updated 2h ago",
-    status: "In review",
-    statusVariant: "warning",
+    label: "Generate Image",
+    description: "Image workflow",
+    href: "/generator",
+    icon: "image",
   },
   {
-    name: "Product Launch",
-    details: "8 assets · Updated yesterday",
-    status: "Completed",
-    statusVariant: "success",
+    label: "Image to Video",
+    description: "Video workflow",
+    href: "/generator?workflow=video",
+    icon: "video",
   },
   {
-    name: "Brand Exploration",
-    details: "5 assets · Updated 3 days ago",
-    status: "Processing",
-    statusVariant: "secondary",
+    label: "Projects",
+    description: "Create and manage",
+    href: "/projects",
+    icon: "projects",
+  },
+  {
+    label: "Asset Library",
+    description: "Completed outputs",
+    href: "/assets",
+    icon: "assets",
   },
 ];
 
-const recentActivity = [
-  {
-    title: "Image generation completed",
-    project: "Autumn Campaign",
-    time: "Today · 10:42",
-    tone: "bg-primary-action",
-  },
-  {
-    title: "Project created",
-    project: "Product Launch",
-    time: "Today · 09:18",
-    tone: "bg-accent",
-  },
-  {
-    title: "Review requested",
-    project: "Brand Exploration",
-    time: "Yesterday · 16:05",
-    tone: "bg-secondary",
-  },
-];
+const focusRing =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring";
 
-const systemPlaceholders = [
-  "AI generation provider",
-  "Asset storage",
-  "Queue processing",
-];
+
+function buildPreviewData(): DashboardData {
+  const jobs = PREVIEW_GENERATION_HISTORY;
+  const projectNames = new Map(PREVIEW_PROJECTS.map((p) => [p.id, p.name]));
+  const count = (statuses: GenerationJobStatus[]) =>
+    jobs.filter((job) => statuses.includes(job.status)).length;
+
+  return {
+    stats: {
+      total: jobs.length,
+      completed: count(["completed"]),
+      inProgress: count(["queued", "processing", "submitted"]),
+      failed: count(["failed"]),
+    },
+    recentProjects: PREVIEW_PROJECTS.filter((p) => p.status === "active")
+      .slice(0, 5)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        status: p.status,
+        updatedAt: p.updated_at,
+      })),
+    recentJobs: jobs.slice(0, 6).map((job) => ({
+      id: job.id,
+      prompt: job.prompt,
+      status: job.status,
+      projectName: job.project_id
+        ? (projectNames.get(job.project_id) ?? null)
+        : null,
+      createdAt: job.created_at,
+    })),
+  };
+}
 
 export default async function Home() {
-  if (!(await isDevelopmentPreview())) {
-    await requireActiveProfile();
+  const previewMode = await isDevelopmentPreview();
+  let data: DashboardData | null = null;
+  let isAdmin = false;
+
+  if (previewMode) {
+    data = buildPreviewData();
+  } else {
+    const supabase = await createClient();
+    const profile = await requireActiveProfile(supabase);
+    isAdmin = profile.role === "admin";
+    try {
+      data = await loadDashboardData(supabase, profile);
+    } catch {
+      data = null;
+    }
   }
 
   return (
@@ -131,76 +156,95 @@ export default async function Home() {
             Workspace overview
           </p>
           <h1 className="mt-2 text-h1 font-semibold tracking-tight text-foreground">
-            Welcome to STO AI Studio
+            Dashboard
           </h1>
           <p className="mt-2 max-w-2xl text-body text-secondary">
-            A sample overview of your creative workspace and its planned tools.
+            {isAdmin
+              ? "Generation activity and projects across the workspace."
+              : "Your generation activity and projects."}
           </p>
         </div>
-        <Badge variant="warning" className="w-fit">
-          Illustrative demo data
-        </Badge>
+        {previewMode ? (
+          <Badge variant="warning" className="w-fit">
+            Development preview data
+          </Badge>
+        ) : null}
       </header>
 
-      <div
-        role="note"
-        className="flex flex-col gap-2 rounded-md border border-border-subtle bg-surface px-4 py-3 sm:flex-row sm:items-center"
-      >
-        <span className="shrink-0 text-ui font-medium text-accent">
-          Demo only
-        </span>
-        <p className="text-ui text-muted">
-          Figures, projects, activity, and system indicators are illustrative;
-          no dashboard data is connected to a backend.
-        </p>
-      </div>
-
-      <section aria-labelledby="quick-actions-title" className="space-y-4">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2
-            id="quick-actions-title"
-            className="text-h3 font-semibold text-foreground"
-          >
-            Quick Actions
-          </h2>
-          <p className="text-small text-muted">Unavailable until implemented</p>
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <nav aria-labelledby="quick-actions-title" className="space-y-4">
+        <h2
+          id="quick-actions-title"
+          className="text-h3 font-semibold text-foreground"
+        >
+          Quick actions
+        </h2>
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {quickActions.map((action) => (
-            <Button
-              key={action.label}
-              disabled
-              leftIcon={<QuickActionIcon name={action.icon} />}
-              variant="secondary"
-              className="w-full justify-start"
-            >
-              <span>{action.label}</span>
-              <Badge variant="outline" className="ml-auto">
-                Soon
-              </Badge>
-            </Button>
+            <li key={action.href}>
+              <Link
+                href={action.href}
+                className={`flex h-full items-center gap-3 rounded-md border border-border-subtle bg-surface px-4 py-3 text-foreground transition-colors hover:border-border hover:bg-surface-elevated ${focusRing}`}
+              >
+                <span className="inline-flex size-8 items-center justify-center rounded-md bg-surface-elevated text-accent">
+                  <QuickActionIcon name={action.icon} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-ui font-medium">
+                    {action.label}
+                  </span>
+                  <span className="block text-small text-muted">
+                    {action.description}
+                  </span>
+                </span>
+              </Link>
+            </li>
           ))}
-        </div>
-      </section>
+        </ul>
+      </nav>
 
+      {data ? (
+        <DashboardBody data={data} />
+      ) : (
+        <ErrorState
+          title="Dashboard data could not be loaded"
+          description="Generation and project figures are unavailable right now. Reload the page; if this continues, confirm the database migrations are applied."
+          retryAction={
+            <Link
+              href="/"
+              className={`inline-flex h-9 items-center justify-center rounded-md border border-border px-4 text-ui font-medium text-foreground transition-colors hover:bg-surface-elevated ${focusRing}`}
+            >
+              Reload
+            </Link>
+          }
+        />
+      )}
+
+    </main>
+  );
+}
+
+function DashboardBody({ data }: { data: DashboardData }) {
+  const stats = [
+    { label: "Total generations", value: data.stats.total, tone: "text-foreground" },
+    { label: "Completed", value: data.stats.completed, tone: "text-primary-action" },
+    { label: "In progress", value: data.stats.inProgress, tone: "text-accent" },
+    { label: "Failed", value: data.stats.failed, tone: "text-red-300" },
+  ];
+
+  return (
+    <>
       <section aria-labelledby="overview-title" className="space-y-4">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2
-            id="overview-title"
-            className="text-h3 font-semibold text-foreground"
-          >
-            Overview
-          </h2>
-          <p className="text-small text-muted">Sample totals</p>
-        </div>
+        <h2 id="overview-title" className="text-h3 font-semibold text-foreground">
+          Overview
+        </h2>
         <dl className="grid grid-cols-2 gap-5 lg:grid-cols-4 lg:gap-6">
-          {overviewStats.map((stat) => (
+          {stats.map((stat) => (
             <div
               key={stat.label}
               className="border-l-2 border-border-subtle py-1 pl-4"
             >
               <dt className="text-ui text-muted">{stat.label}</dt>
-              <dd className={`mt-1 text-h2 font-semibold ${stat.tone}`}>
+              <dd className={`mt-1 text-h2 font-semibold tabular-nums ${stat.tone}`}>
                 {stat.value}
               </dd>
             </div>
@@ -208,107 +252,115 @@ export default async function Home() {
         </dl>
       </section>
 
-      <div className="grid gap-8 border-t border-border-subtle pt-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
+      <div className="grid gap-8 border-t border-border-subtle pt-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section aria-labelledby="recent-projects-title" className="min-w-0">
           <div className="mb-3 flex items-baseline justify-between gap-3">
             <h2
               id="recent-projects-title"
               className="text-h3 font-semibold text-foreground"
             >
-              Recent Projects
+              Recent projects
             </h2>
-            <span className="text-small text-muted">Example entries</span>
+            <Link
+              href="/projects"
+              className={`rounded-sm text-small text-muted hover:text-foreground ${focusRing}`}
+            >
+              View all
+            </Link>
           </div>
-          <ul className="divide-y divide-border-subtle">
-            {recentProjects.map((project) => (
-              <li
-                key={project.name}
-                className="flex min-w-0 items-center justify-between gap-3 py-3"
+          {data.recentProjects.length === 0 ? (
+            <EmptyListMessage>
+              No active projects yet.{" "}
+              <Link
+                href="/projects/new"
+                className={`rounded-sm text-foreground underline underline-offset-4 ${focusRing}`}
               >
-                <div className="min-w-0">
-                  <p className="truncate text-ui font-medium text-foreground">
-                    {project.name}
-                  </p>
-                  <p className="mt-1 text-small text-muted">
-                    {project.details}
-                  </p>
-                </div>
-                <Badge
-                  variant={project.statusVariant}
-                  className="shrink-0 capitalize"
-                >
-                  {project.status}
-                </Badge>
-              </li>
-            ))}
-          </ul>
+                Create a project
+              </Link>
+            </EmptyListMessage>
+          ) : (
+            <ul className="divide-y divide-border-subtle">
+              {data.recentProjects.map((project) => (
+                <li key={project.id}>
+                  <Link
+                    href={`/projects/${project.id}`}
+                    className={`flex min-w-0 items-center justify-between gap-3 rounded-sm py-3 hover:bg-surface/60 ${focusRing}`}
+                  >
+                    <span className="truncate text-ui font-medium text-foreground">
+                      {project.name}
+                    </span>
+                    <span className="shrink-0 text-small text-muted">
+                      Updated {formatDateTime(project.updatedAt)}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
-        <section aria-labelledby="recent-activity-title" className="min-w-0">
+        <section aria-labelledby="recent-generations-title" className="min-w-0">
           <div className="mb-3 flex items-baseline justify-between gap-3">
             <h2
-              id="recent-activity-title"
+              id="recent-generations-title"
               className="text-h3 font-semibold text-foreground"
             >
-              Recent Activity
+              Recent generations
             </h2>
-            <span className="text-small text-muted">Example events</span>
+            <Link
+              href="/assets"
+              className={`rounded-sm text-small text-muted hover:text-foreground ${focusRing}`}
+            >
+              Asset Library
+            </Link>
           </div>
-          <ul className="divide-y divide-border-subtle">
-            {recentActivity.map((activity) => (
-              <li
-                key={`${activity.title}-${activity.time}`}
-                className="flex items-start gap-3 py-3"
+          {data.recentJobs.length === 0 ? (
+            <EmptyListMessage>
+              No generations yet.{" "}
+              <Link
+                href="/generator"
+                className={`rounded-sm text-foreground underline underline-offset-4 ${focusRing}`}
               >
-                <span
-                  aria-hidden="true"
-                  className={`mt-1.5 size-2 shrink-0 rounded-full ${activity.tone}`}
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="text-ui font-medium text-foreground">
-                    {activity.title}
-                  </p>
-                  <p className="mt-1 text-small text-muted">
-                    {activity.project}
-                  </p>
-                </div>
-                <span className="shrink-0 text-caption text-muted">
-                  {activity.time}
-                </span>
-              </li>
-            ))}
-          </ul>
+                Open the Generator
+              </Link>
+            </EmptyListMessage>
+          ) : (
+            <ul className="divide-y divide-border-subtle">
+              {data.recentJobs.map((job) => {
+                const status = JOB_STATUS_DISPLAY[job.status];
+                return (
+                  <li key={job.id} className="flex items-start gap-3 py-3">
+                    <span
+                      aria-hidden="true"
+                      className={`mt-1.5 size-2 shrink-0 rounded-full ${status.dot}`}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-ui font-medium text-foreground">
+                        {job.prompt}
+                      </p>
+                      <p className="mt-1 text-small text-muted">
+                        {job.projectName ?? "No project"} ·{" "}
+                        {formatDateTime(job.createdAt)}
+                      </p>
+                    </div>
+                    <Badge variant={status.variant} className="shrink-0">
+                      {status.label}
+                    </Badge>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </section>
       </div>
+    </>
+  );
+}
 
-      <section
-        aria-labelledby="system-status-title"
-        className="space-y-3 border-t border-border-subtle pt-6"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2
-            id="system-status-title"
-            className="text-h3 font-semibold text-foreground"
-          >
-            System Status
-          </h2>
-          <Badge variant="outline">Placeholder status</Badge>
-        </div>
-        <p className="text-ui text-muted">
-          No live provider, storage, or queue health checks are connected.
-        </p>
-        <ul className="grid gap-x-6 sm:grid-cols-3">
-          {systemPlaceholders.map((system) => (
-            <li
-              key={system}
-              className="flex items-center justify-between gap-3 border-b border-border-subtle py-3"
-            >
-              <span className="text-ui text-secondary">{system}</span>
-              <Badge variant="secondary">Placeholder</Badge>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </main>
+function EmptyListMessage({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-md border border-dashed border-border-subtle px-4 py-6 text-ui text-muted">
+      {children}
+    </p>
   );
 }

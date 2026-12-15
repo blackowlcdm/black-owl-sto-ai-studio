@@ -24,7 +24,14 @@ type NavigationItem = {
   href?: string;
 };
 
-const navigationSections: { label: string; items: NavigationItem[] }[] = [
+export type ViewerRole = "admin" | "operator" | null;
+
+// Visibility is a convenience only: every page enforces access on the server.
+const navigationSections: {
+  label: string;
+  adminOnly?: boolean;
+  items: NavigationItem[];
+}[] = [
   {
     label: "Workspace",
     items: [
@@ -33,17 +40,23 @@ const navigationSections: { label: string; items: NavigationItem[] }[] = [
       { label: "Projects", icon: "projects", href: "/projects" },
       { label: "Asset Library", icon: "assets", href: "/assets" },
       { label: "Prompt Library", icon: "prompts", href: "/prompts" },
-      { label: "Queue", icon: "queue" },
+      { label: "Queue & History", icon: "queue", href: "/queue" },
+      { label: "Usage", icon: "usage", href: "/usage" },
       { label: "Review Studio", icon: "review" },
     ],
   },
   {
     label: "Administration",
+    adminOnly: true,
     items: [
-      { label: "Team & Users", icon: "team" },
-      { label: "Usage & Expenses", icon: "usage" },
-      { label: "Activity Logs", icon: "activity" },
-      { label: "Settings", icon: "settings" },
+      { label: "Team & Users", icon: "team", href: "/team" },
+      { label: "Activity Logs", icon: "activity", href: "/activity" },
+    ],
+  },
+  {
+    label: "Account",
+    items: [
+      { label: "Settings", icon: "settings", href: "/settings" },
     ],
   },
 ];
@@ -108,7 +121,7 @@ const iconShapes: Record<IconName, ReactNode> = {
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />
-      <path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1-.1 2Z" />
+      <path strokeLinejoin="round" d="M18.32 10.08L20.79 10.07L20.79 13.93L18.32 13.92L17.82 15.11L19.58 16.85L16.85 19.58L15.11 17.82L13.92 18.32L13.93 20.79L10.07 20.79L10.08 18.32L8.89 17.82L7.15 19.58L4.42 16.85L6.18 15.11L5.68 13.92L3.21 13.93L3.21 10.07L5.68 10.08L6.18 8.89L4.42 7.15L7.15 4.42L8.89 6.18L10.08 5.68L10.07 3.21L13.93 3.21L13.92 5.68L15.11 6.18L16.85 4.42L19.58 7.15L17.82 8.89Z" />
     </>
   ),
 };
@@ -131,6 +144,7 @@ function NavigationIcon({ name }: { name: IconName }) {
 }
 
 type StudioSidebarProps = {
+  viewerRole: ViewerRole;
   collapsed: boolean;
   mobileOpen: boolean;
   onCollapseToggle: () => void;
@@ -138,6 +152,7 @@ type StudioSidebarProps = {
 };
 
 export function StudioSidebar({
+  viewerRole,
   collapsed,
   mobileOpen,
   onCollapseToggle,
@@ -197,7 +212,9 @@ export function StudioSidebar({
           aria-label="Primary navigation"
           className="flex-1 space-y-6 overflow-y-auto px-3 py-5"
         >
-          {navigationSections.map((section) => (
+          {navigationSections
+            .filter((section) => !section.adminOnly || viewerRole === "admin")
+            .map((section) => (
             <section key={section.label} aria-label={section.label}>
               <h2
                 className={[

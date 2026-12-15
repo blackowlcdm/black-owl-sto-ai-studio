@@ -45,7 +45,7 @@ The UI uses a dark palette defined in `src/app/globals.css`:
 - Muted text: `#858A90`
 - Gold accent: `#C5A36A` (**provisional**)
 
-The Dashboard data is illustrative and not connected to a backend. Projects, image generation, and saved prompts require the corresponding Supabase migrations and configured credentials before runtime use. Asset Library images reuse generation result metadata and private storage. Development Preview uses mock data and disables persistence and generation. Queue, Review Studio, video generation, and administration sidebar destinations remain unavailable.
+The Dashboard shows live, role-scoped generation and project figures. Projects, image generation, and saved prompts require the corresponding Supabase migrations and configured credentials before runtime use. Asset Library images reuse generation result metadata and private storage. Development Preview uses mock data and disables persistence and generation. Queue & History, Usage, Team & Users (read-only), Activity Logs, and Settings read real data; Review Studio and real provider-backed video generation remain unavailable. Run the app locally via `http://localhost:<port>`: video API routes reject same-origin requests made through `127.0.0.1`.
 
 ## Not yet implemented
 

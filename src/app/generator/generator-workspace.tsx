@@ -1626,6 +1626,7 @@ export function GeneratorWorkspace({
   initialNegativePrompt,
   promptSourceId,
   promptLoadError,
+  initialWorkflow = "image",
 }: {
   projects: ProjectOption[];
   initialResults: GenerationJobView[];
@@ -1636,6 +1637,7 @@ export function GeneratorWorkspace({
   initialNegativePrompt: string;
   promptSourceId: string | null;
   promptLoadError: string | null;
+  initialWorkflow?: WorkflowMode;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [prompt, setPrompt] = useState(initialPrompt);
@@ -1654,7 +1656,7 @@ export function GeneratorWorkspace({
   );
   const [selectedOutputIndex, setSelectedOutputIndex] = useState(0);
   const [videoSourceKey, setVideoSourceKey] = useState("");
-  const [workflowMode, setWorkflowMode] = useState<WorkflowMode>("image");
+  const [workflowMode, setWorkflowMode] = useState<WorkflowMode>(initialWorkflow);
   const [imageGenerationState, setImageGenerationState] = useState(() => {
     const initialStatus = initialResults[0]?.status;
     const phase: GenerationPhase =

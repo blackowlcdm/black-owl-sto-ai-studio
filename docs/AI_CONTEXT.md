@@ -37,7 +37,7 @@ STO AI Studio is an internal creative-production workspace for Black Owl's Visua
 
 **Runtime limitations:** Project, persisted generation, and Prompt Library behavior require Supabase configuration. The generation service needs `SUPABASE_SERVICE_ROLE_KEY` on the server for the restricted lifecycle RPC and generation Storage writes; hosted configuration and schema parity remain unverified. Gemini image generation requires a server-side provider key and remains disabled pending separate explicit activation. The Generator's UI mock outputs are local to the current page and are not saved to Asset Library. The video mock is not a playable video file. The generation service currently runs synchronously; no durable worker/queue exists. Provider-backed Image-to-Video generation, persisted video outputs, batch generation, cancellation state, review/approval, and other product workflows are not implemented.
 
-**Current limitations:** Dashboard data is static; no browser test harness is configured. Local migration, pgTAP, Auth, DB, Storage, and API-handler-factory behavior are verified only against the disposable stack; hosted schema and full Next.js HTTP E2E remain unverified. No real provider credentials were used and no provider call was made. Environment-file contents were not inspected.
+**Current limitations:** Dashboard figures are live (RLS-scoped) but have no auto-refresh; no browser test harness is configured. Local migration, pgTAP, Auth, DB, Storage, and API-handler-factory behavior are verified only against the disposable stack; hosted schema and full Next.js HTTP E2E remain unverified. No real provider credentials were used and no provider call was made. Environment-file contents were not inspected.
 
 ### Project development roadmap
 
@@ -86,7 +86,7 @@ remote database.
 
 ## 3. Repository map
 
-- [`src/app/page.tsx`](../src/app/page.tsx) — Dashboard route with illustrative static data.
+- [`src/app/page.tsx`](../src/app/page.tsx) — Dashboard route: live RLS-scoped job counts, recent projects and generations (`src/lib/dashboard-core.ts`).
 - [`src/app/generator/`](../src/app/generator/) and [`src/app/api/generations/route.ts`](../src/app/api/generations/route.ts) — authenticated generator UI and server generation endpoint.
 - [`src/lib/generation/`](../src/lib/generation/) — provider contract, Gemini adapter, model catalog, and result-link helpers.
 - [`src/lib/generation/model-registry.ts`](../src/lib/generation/model-registry.ts) — canonical typed provider/model catalog, workflow filters, defaults, and integrity validation.
@@ -108,7 +108,7 @@ remote database.
 
 - The UI uses a dark palette and shared CSS tokens: canvas `#111315`, surface `#1B1E20`, elevated surface `#222529`, primary action `#C8F169`, action foreground `#111315`, brand accent `#C5A36A`, primary text `#F2F3EF`, secondary text `#B0B4B8`, and muted text `#858A90`. The gold accent and existing border colors are provisional; see [`globals.css`](../src/app/globals.css).
 - Space Grotesk is used for headings; Geist for UI/body; Geist Mono is mapped for monospace.
-- The Dashboard is demonstrative UI, not evidence that its displayed project/activity/system data is live.
+- The Dashboard configuration panel reports setting presence only; it is not evidence that providers, storage, or the worker are healthy.
 - Feature code and migrations do not prove a Supabase project is connected, migrations are applied, or provider requests work.
 - For agent behavior, security requirements, approvals, and validation rules, use [`AGENTS.md`](../AGENTS.md) rather than duplicating those rules here.
 

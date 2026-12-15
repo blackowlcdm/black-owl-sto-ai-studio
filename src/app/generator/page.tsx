@@ -12,7 +12,11 @@ import type { PromptTemplateRow } from "@/lib/supabase/database.types";
 import { GeneratorWorkspace } from "./generator-workspace";
 
 type GeneratorPageProps = {
-  searchParams: Promise<{ projectId?: string; promptId?: string }>;
+  searchParams: Promise<{
+    projectId?: string;
+    promptId?: string;
+    workflow?: string;
+  }>;
 };
 
 export default async function GeneratorPage({
@@ -21,7 +25,9 @@ export default async function GeneratorPage({
   const {
     projectId: requestedProjectId,
     promptId: requestedPromptId,
+    workflow: requestedWorkflow,
   } = await searchParams;
+  const initialWorkflow = requestedWorkflow === "video" ? "video" : "image";
   const previewMode = await isDevelopmentPreview();
 
   if (previewMode) {
@@ -47,9 +53,10 @@ export default async function GeneratorPage({
 
     return (
       <GeneratorWorkspace
-        key={requestedPromptId ?? "default"}
+        key={`${requestedPromptId ?? "default"}-${initialWorkflow}`}
         databaseError={null}
         initialProjectId={selectedProjectId}
+        initialWorkflow={initialWorkflow}
         initialResults={PREVIEW_GENERATION_HISTORY}
         initialPrompt={selectedPrompt?.prompt ?? ""}
         initialNegativePrompt={selectedPrompt?.negative_prompt ?? ""}
@@ -122,13 +129,14 @@ export default async function GeneratorPage({
 
   return (
     <GeneratorWorkspace
-      key={requestedPromptId ?? "default"}
+      key={`${requestedPromptId ?? "default"}-${initialWorkflow}`}
       databaseError={
         projectsResult.error || jobsResult.error
           ? "Generation data could not be loaded. Confirm the Project and AI Generation migrations are applied."
           : null
       }
       initialProjectId={selectedProjectId}
+      initialWorkflow={initialWorkflow}
       initialResults={results}
       initialPrompt={selectedPrompt?.prompt ?? ""}
       initialNegativePrompt={selectedPrompt?.negative_prompt ?? ""}

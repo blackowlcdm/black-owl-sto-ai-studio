@@ -2,6 +2,7 @@ import { getAuthState } from "@/lib/auth";
 import { isDevelopmentPreview } from "@/lib/development-preview";
 import { createGenerationApiHandler } from "@/lib/generation/generation-api-handler";
 import { createGenerationOrchestrator } from "@/lib/generation/generation-orchestrator";
+import { getActivatedProviders } from "@/lib/generation/provider-activation";
 import { generationProviderAdapters } from "@/lib/generation/provider-registry";
 import { createSupabaseGenerationPersistence } from "@/lib/generation/supabase-generation-persistence";
 import { toGenerationJobView } from "@/lib/generation/results";
@@ -27,11 +28,13 @@ export const POST = createGenerationApiHandler<SupabaseServerClient>({
     return data ? "allowed" : "denied";
   },
   async execute(supabase, actorId, generationRequest, signal) {
-    // Real provider execution remains disabled pending explicit activation and local DB verification.
+    // Real providers stay off unless STO_ACTIVE_PROVIDERS lists them for this deployment.
+    const activatedProviders = getActivatedProviders();
     const orchestrator = createGenerationOrchestrator({
       adapters: generationProviderAdapters,
       persistence: createSupabaseGenerationPersistence(supabase),
-      explicitProviderActivation: [],
+      explicitProviderActivation: activatedProviders,
+      databaseVerifiedProviders: activatedProviders,
       timeoutMs: 240_000,
     });
     const job = await orchestrator.execute(actorId, generationRequest, signal);

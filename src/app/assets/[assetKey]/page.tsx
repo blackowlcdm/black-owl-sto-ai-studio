@@ -8,6 +8,7 @@ import { ErrorState } from "@/components/ui/error-state";
 import {
   assetFilename,
   createAssetView,
+  createVideoAssetView,
   parseAssetKey,
   type AssetView,
 } from "@/lib/assets";
@@ -15,6 +16,7 @@ import { requireActiveProfile } from "@/lib/auth";
 import { isDevelopmentPreview } from "@/lib/development-preview";
 import { PREVIEW_ASSETS } from "@/lib/development-preview-data";
 import { getGenerationModel } from "@/lib/generation/models";
+import { getHiggsfieldI2vModel } from "@/lib/generation/providers/higgsfield-i2v-catalog";
 import { toGenerationJobView } from "@/lib/generation/results";
 import { createClient } from "@/lib/supabase/server";
 
@@ -40,7 +42,10 @@ function formatFileSize(value: number | null) {
 
 function AssetDetails({ asset }: { asset: AssetView }) {
   const modelName =
-    getGenerationModel(asset.model)?.label ?? asset.model;
+    getGenerationModel(asset.model)?.label ??
+    getHiggsfieldI2vModel(asset.model)?.name ??
+    asset.model;
+  const isVideo = asset.mimeType === "video/mp4";
 
   return (
     <main
@@ -78,7 +83,20 @@ function AssetDetails({ asset }: { asset: AssetView }) {
           aria-label="Asset preview"
           className="relative aspect-[4/3] overflow-hidden rounded-md bg-surface-elevated"
         >
-          {asset.imageUrl ? (
+          {isVideo && asset.videoUrl ? (
+            <video
+              aria-label={asset.title}
+              className="size-full object-contain"
+              controls
+              playsInline
+              preload="metadata"
+              src={asset.videoUrl}
+            />
+          ) : isVideo ? (
+            <div className="grid size-full place-items-center text-ui text-muted">
+              Video preview is temporarily unavailable.
+            </div>
+          ) : asset.imageUrl ? (
             <Image
               alt={asset.title}
               className="object-contain"
@@ -97,7 +115,7 @@ function AssetDetails({ asset }: { asset: AssetView }) {
 
         <aside className="space-y-6">
           <div className="flex items-center gap-2">
-            <Badge variant="outline">Image</Badge>
+            <Badge variant="outline">{isVideo ? "Video" : "Image"}</Badge>
             <p className="text-small text-muted">{modelName}</p>
           </div>
 
@@ -147,16 +165,16 @@ function AssetDetails({ asset }: { asset: AssetView }) {
             <div>
               <dt className="text-caption text-muted">Format</dt>
               <dd className="mt-1 text-ui text-foreground">
-                {asset.mimeType.replace("image/", "").toUpperCase()}
+                {asset.mimeType.replace(/^(image|video)\//, "").toUpperCase()}
               </dd>
             </div>
           </dl>
 
           <Link
             className="inline-flex h-9 items-center rounded-md border border-border px-4 text-small font-medium text-foreground hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-            href={`/generator?projectId=${asset.projectId ?? ""}`}
+            href={`/generator?projectId=${asset.projectId ?? ""}${isVideo ? "&workflow=video" : ""}`}
           >
-            Generate another image
+            {isVideo ? "Generate another video" : "Generate another image"}
           </Link>
         </aside>
       </div>
@@ -221,9 +239,11 @@ export default async function AssetPreviewPage({
     job,
     (image, index) =>
       assetFilename(job.prompt, job.id, index + 1, image.mimeType),
+    assetFilename(job.prompt, job.id, 1, "video/mp4"),
   );
+  const video = parsedKey.outputIndex === 1 ? view.video ?? null : null;
   const image = view.images[parsedKey.outputIndex - 1];
-  if (!image) {
+  if (!video && !image) {
     notFound();
   }
 
@@ -259,12 +279,9 @@ export default async function AssetPreviewPage({
 
   return (
     <AssetDetails
-      asset={createAssetView(
-        job,
-        image,
-        parsedKey.outputIndex,
-        projectName,
-      )}
+      asset={video
+        ? createVideoAssetView(job, video, projectName)
+        : createAssetView(job, image, parsedKey.outputIndex, projectName)}
     />
   );
 }

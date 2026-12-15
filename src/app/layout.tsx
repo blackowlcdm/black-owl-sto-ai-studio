@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Geist, Geist_Mono, Space_Grotesk } from "next/font/google";
 import { AppShell } from "@/components/layout/app-shell";
+import { getAuthState } from "@/lib/auth";
 import { isDevelopmentPreview } from "@/lib/development-preview";
+import { PREVIEW_PROFILE } from "@/lib/development-preview-data";
 import { site } from "@/lib/site";
 import "./globals.css";
 
@@ -39,6 +41,7 @@ export default async function RootLayout({
   children: ReactNode;
 }>) {
   const previewMode = await isDevelopmentPreview();
+  const viewerRole = previewMode ? PREVIEW_PROFILE.role : await resolveViewerRole();
 
   return (
     <html
@@ -46,8 +49,18 @@ export default async function RootLayout({
       className={`${spaceGrotesk.variable} ${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full font-sans">
-        <AppShell previewMode={previewMode}>{children}</AppShell>
+        <AppShell previewMode={previewMode} viewerRole={viewerRole}>{children}</AppShell>
       </body>
     </html>
   );
+}
+
+/** Navigation hint only; pages and server actions enforce access themselves. */
+async function resolveViewerRole() {
+  try {
+    const state = await getAuthState();
+    return state.status === "authenticated" ? state.context.role : null;
+  } catch {
+    return null;
+  }
 }

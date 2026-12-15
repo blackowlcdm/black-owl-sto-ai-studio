@@ -1,5 +1,8 @@
 import { requireActiveProfile } from "@/lib/auth";
 import { isDevelopmentPreview } from "@/lib/development-preview";
+import { getActivatedProviders } from "@/lib/generation/provider-activation";
+import { geminiImageProvider } from "@/lib/generation/providers/gemini";
+import { isHiggsfieldVideoReady } from "@/lib/generation/higgsfield-video-route";
 import {
   PREVIEW_GENERATION_HISTORY,
   PREVIEW_PROMPTS,
@@ -12,7 +15,11 @@ import type { PromptTemplateRow } from "@/lib/supabase/database.types";
 import { GeneratorWorkspace } from "./generator-workspace";
 
 type GeneratorPageProps = {
-  searchParams: Promise<{ projectId?: string; promptId?: string }>;
+  searchParams: Promise<{
+    projectId?: string;
+    promptId?: string;
+    workflow?: string;
+  }>;
 };
 
 export default async function GeneratorPage({
@@ -21,7 +28,9 @@ export default async function GeneratorPage({
   const {
     projectId: requestedProjectId,
     promptId: requestedPromptId,
+    workflow: requestedWorkflow,
   } = await searchParams;
+  const initialWorkflow = requestedWorkflow === "video" ? "video" : "image";
   const previewMode = await isDevelopmentPreview();
 
   if (previewMode) {
@@ -47,9 +56,10 @@ export default async function GeneratorPage({
 
     return (
       <GeneratorWorkspace
-        key={requestedPromptId ?? "default"}
+        key={`${requestedPromptId ?? "default"}-${initialWorkflow}`}
         databaseError={null}
         initialProjectId={selectedProjectId}
+        initialWorkflow={initialWorkflow}
         initialResults={PREVIEW_GENERATION_HISTORY}
         initialPrompt={selectedPrompt?.prompt ?? ""}
         initialNegativePrompt={selectedPrompt?.negative_prompt ?? ""}
@@ -79,6 +89,8 @@ export default async function GeneratorPage({
     supabase
       .from("generation_jobs")
       .select("*")
+      // Image history only; finished videos are listed in the Asset Library.
+      .neq("provider", "higgsfield")
       .order("created_at", { ascending: false })
       .limit(8),
   ]);
@@ -122,13 +134,14 @@ export default async function GeneratorPage({
 
   return (
     <GeneratorWorkspace
-      key={requestedPromptId ?? "default"}
+      key={`${requestedPromptId ?? "default"}-${initialWorkflow}`}
       databaseError={
         projectsResult.error || jobsResult.error
           ? "Generation data could not be loaded. Confirm the Project and AI Generation migrations are applied."
           : null
       }
       initialProjectId={selectedProjectId}
+      initialWorkflow={initialWorkflow}
       initialResults={results}
       initialPrompt={selectedPrompt?.prompt ?? ""}
       initialNegativePrompt={selectedPrompt?.negative_prompt ?? ""}
@@ -136,6 +149,11 @@ export default async function GeneratorPage({
       promptSourceId={requestedPromptId ?? null}
       projects={projects}
       previewMode={false}
+      liveImageGeneration={
+        getActivatedProviders().includes("google_gemini") &&
+        geminiImageProvider.isConfigured()
+      }
+      liveVideoGeneration={isHiggsfieldVideoReady()}
     />
   );
 }

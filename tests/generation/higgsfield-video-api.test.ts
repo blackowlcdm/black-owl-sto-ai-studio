@@ -21,16 +21,18 @@ function harness() {
   const jobs = new Map<string, VideoJobSnapshot>();
   let creates = 0;
   let runCalls = 0;
+  let lastCreate: { modelId: string; settings: Record<string, unknown> } | null = null;
   let transition: "processing" | "completed" | "failed" | "cancelled" = "processing";
   const handler = createHiggsfieldVideoHandlers({
     async authenticate() { return owner; },
     ready() { return true; },
     async create(input) {
       creates += 1;
+      lastCreate = { modelId: input.modelId, settings: input.settings };
       const previous = [...jobs.values()].find((job) => job.user_id === input.actorId && job.prompt === input.prompt);
       if (previous) return previous;
       const job: VideoJobSnapshot = {
-        id: jobId, user_id: input.actorId, provider: "higgsfield", model: "higgsfield-kling-25-pro-i2v",
+        id: jobId, user_id: input.actorId, provider: "higgsfield", model: input.modelId,
         prompt: input.prompt, status: "queued", error_message: null, created_at: "2026-12-07T00:00:00Z",
         completed_at: null, result_metadata: {},
       };
@@ -67,7 +69,7 @@ function harness() {
     },
     createIdempotencyKey() { return "unused-key"; },
   });
-  return { handler, jobs, get creates() { return creates; }, get runCalls() { return runCalls; }, set transition(value: "processing" | "completed" | "failed" | "cancelled") { transition = value; } };
+  return { handler, jobs, get creates() { return creates; }, get runCalls() { return runCalls; }, get lastCreate() { return lastCreate; }, set transition(value: "processing" | "completed" | "failed" | "cancelled") { transition = value; } };
 }
 
 function request(path: string, method: string, body?: unknown) {
@@ -187,4 +189,29 @@ test("ambiguous provider acceptance is surfaced without permitting an automatic 
   const body = await response.json();
   assert.equal(body.job.retryAllowed, false);
   assert.match(body.job.error, /Do not submit it again/);
+});
+
+test("video handler accepts any catalog model and stores catalog-validated settings with defaults", async () => {
+  const state = harness();
+  const response = await state.handler.POST(request("/api/video-jobs", "POST", {
+    ...payload, modelId: "higgsfield-seedance-25-i2v", settings: { duration: 8 },
+  }));
+  assert.equal(response.status, 202);
+  assert.equal((await response.json()).job.model, "higgsfield-seedance-25-i2v");
+  assert.equal(state.lastCreate?.modelId, "higgsfield-seedance-25-i2v");
+  assert.equal(state.lastCreate?.settings.duration, 8);
+  assert.ok(Object.keys(state.lastCreate?.settings ?? {}).length > 1, "defaults are filled in");
+});
+
+test("video handler rejects settings the selected catalog model does not support", async () => {
+  const state = harness();
+  for (const settings of [{ duration: 7 }, { cfg_scale: 2 }, { unexpected: true }, []]) {
+    const response = await state.handler.POST(request("/api/video-jobs", "POST", { ...payload, settings }));
+    assert.equal(response.status, 400);
+  }
+  const tooShort = await state.handler.POST(request("/api/video-jobs", "POST", {
+    ...payload, modelId: "higgsfield-ltx-25-pro-i2v", prompt: "a", settings: {},
+  }));
+  assert.equal(tooShort.status, 400);
+  assert.equal(state.creates, 0);
 });

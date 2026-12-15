@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import {
   assetFilename,
   createAssetView,
+  createVideoAssetView,
   type AssetView,
 } from "@/lib/assets";
 import { requireActiveProfile } from "@/lib/auth";
@@ -19,6 +20,10 @@ import {
 } from "@/lib/development-preview-data";
 import { isDevelopmentPreview } from "@/lib/development-preview";
 import { GENERATION_MODELS, getGenerationModel } from "@/lib/generation/models";
+import {
+  getHiggsfieldI2vModel,
+  HIGGSFIELD_I2V_MODELS,
+} from "@/lib/generation/providers/higgsfield-i2v-catalog";
 import { toGenerationJobView } from "@/lib/generation/results";
 import { createClient } from "@/lib/supabase/server";
 import type { ProjectRow } from "@/lib/supabase/database.types";
@@ -50,7 +55,7 @@ type AssetFilters = {
 function parseFilters(params: AssetSearchParams): AssetFilters {
   const rawSearch = params.search?.trim() ?? "";
   const parsedPage = Number(params.page);
-  const model = getGenerationModel(params.model);
+  const model = getGenerationModel(params.model) ?? getHiggsfieldI2vModel(params.model);
 
   return {
     search: Array.from(rawSearch).slice(0, 100).join(""),
@@ -86,7 +91,7 @@ function formatDate(value: string) {
 }
 
 function modelLabel(modelId: string) {
-  return getGenerationModel(modelId)?.label ?? modelId;
+  return getGenerationModel(modelId)?.label ?? getHiggsfieldI2vModel(modelId)?.name ?? modelId;
 }
 
 function pageHref(filters: AssetFilters, page: number) {
@@ -152,7 +157,16 @@ function AssetCard({
           className="absolute inset-0 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-focus-ring"
           href={`/assets/${encodeURIComponent(asset.id)}`}
         >
-          {asset.imageUrl ? (
+          {asset.videoUrl ? (
+            <video
+              aria-label={asset.title}
+              className="size-full object-cover"
+              muted
+              playsInline
+              preload="metadata"
+              src={asset.videoUrl}
+            />
+          ) : asset.imageUrl ? (
             <Image
               alt={asset.title}
               className="object-cover transition-transform duration-300 group-hover:scale-[1.02]"
@@ -199,7 +213,7 @@ function AssetCard({
             </Link>
           </h2>
           <Badge className="shrink-0" variant="outline">
-            {asset.mimeType === "image/jpeg" ? "JPEG" : "Image"}
+            {asset.mimeType === "video/mp4" ? "Video" : asset.mimeType === "image/jpeg" ? "JPEG" : "Image"}
           </Badge>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted">
@@ -300,22 +314,25 @@ export default async function AssetLibraryPage({
       );
       const jobViews = await Promise.all(
         jobs.map((job) =>
-          toGenerationJobView(supabase, job, (image, index) =>
-            assetFilename(job.prompt, job.id, index + 1, image.mimeType),
+          toGenerationJobView(
+            supabase,
+            job,
+            (image, index) => assetFilename(job.prompt, job.id, index + 1, image.mimeType),
+            assetFilename(job.prompt, job.id, 1, "video/mp4"),
           ),
         ),
       );
 
-      assets = jobs.flatMap((job, jobIndex) =>
-        jobViews[jobIndex].images.map((image, imageIndex) =>
-          createAssetView(
-            job,
-            image,
-            imageIndex + 1,
-            job.project_id ? (projectNames.get(job.project_id) ?? null) : null,
+      assets = jobs.flatMap((job, jobIndex) => {
+        const projectName = job.project_id ? (projectNames.get(job.project_id) ?? null) : null;
+        const view = jobViews[jobIndex];
+        return [
+          ...(view.video ? [createVideoAssetView(job, view.video, projectName)] : []),
+          ...view.images.map((image, imageIndex) =>
+            createAssetView(job, image, imageIndex + 1, projectName),
           ),
-        ),
-      );
+        ];
+      });
     }
   }
 
@@ -348,7 +365,7 @@ export default async function AssetLibraryPage({
 
       <form
         action="/assets"
-        className="grid gap-3 rounded-md border border-border-subtle bg-surface p-4 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_140px_180px_180px_130px_140px_auto]"
+        className="grid gap-3 rounded-md border border-border-subtle bg-surface p-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[minmax(200px,1.4fr)_repeat(5,minmax(0,1fr))_auto]"
         method="get"
       >
         <div className="space-y-1.5">
@@ -408,11 +425,20 @@ export default async function AssetLibraryPage({
             name="model"
           >
             <option value="">All models</option>
-            {GENERATION_MODELS.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.label}
-              </option>
-            ))}
+            <optgroup label="Images">
+              {GENERATION_MODELS.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.label}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Videos (Higgsfield)">
+              {HIGGSFIELD_I2V_MODELS.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.name}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </div>
         <div className="space-y-1.5">

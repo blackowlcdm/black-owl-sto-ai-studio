@@ -4,7 +4,10 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { SkipLink } from "@/components/layout/skip-link";
-import { StudioSidebar } from "@/components/layout/studio-sidebar";
+import {
+  StudioSidebar,
+  type ViewerRole,
+} from "@/components/layout/studio-sidebar";
 import { StudioFooter } from "@/components/layout/studio-footer";
 import { StudioHeader } from "@/components/layout/studio-header";
 import { Button } from "@/components/ui/button";
@@ -13,9 +16,11 @@ import { exitDevelopmentPreviewAction } from "@/app/actions";
 export function AppShell({
   children,
   previewMode,
+  viewerRole,
 }: {
   children: ReactNode;
   previewMode: boolean;
+  viewerRole: ViewerRole;
 }) {
   const pathname = usePathname();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -65,6 +70,7 @@ export function AppShell({
         >
           <SkipLink />
           <StudioSidebar
+            viewerRole={viewerRole}
             collapsed={sidebarCollapsed}
             mobileOpen={mobileNavigationOpen}
             onCollapseToggle={() =>

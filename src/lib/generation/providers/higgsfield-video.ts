@@ -1,11 +1,7 @@
-import {
-  buildHiggsfieldVideoRequest,
-  HIGGSFIELD_VIDEO_ENDPOINTS,
-} from "./higgsfield-video-schemas";
+import { buildHiggsfieldI2vBody, getHiggsfieldI2vModel } from "./higgsfield-i2v-catalog";
 import { InvalidVideoProviderOutput, type VideoJob, type VideoProvider, type VideoProviderTask } from "../video-infrastructure";
 
 const API_ORIGIN = "https://api.higgsfield.ai";
-const MODEL_ENDPOINT = `${API_ORIGIN}/${HIGGSFIELD_VIDEO_ENDPOINTS.kling25ProI2v}`;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -153,6 +149,10 @@ function mapTask(value: unknown, requestIdFallback?: string, outputHosts: readon
     const video = isRecord(value.video) ? value.video : null;
     const outputUrl = video?.url;
     if (!trustedHttpsUrl(outputUrl, outputHosts)) {
+      // Log only the hostname so a changed Higgsfield CDN can be added to the allowlist.
+      let hostname = "unparseable";
+      try { if (typeof outputUrl === "string") hostname = new URL(outputUrl).hostname; } catch { /* keep placeholder */ }
+      console.warn("Higgsfield output host is not in HIGGSFIELD_VIDEO_OUTPUT_HOSTS.", hostname);
       throw new InvalidVideoProviderOutput();
     }
     return { providerRequestId: requestId, state: "completed", outputUrl, ...metadata };
@@ -197,8 +197,8 @@ export function createHiggsfieldVideoProvider(options: {
     return response;
   }
 
-  function submissionUrl() {
-    const url = new URL(MODEL_ENDPOINT);
+  function submissionUrl(path: string) {
+    const url = new URL(`${API_ORIGIN}/${path}`);
     if (options.webhookUrl) url.searchParams.set("hf_webhook", options.webhookUrl);
     return url.toString();
   }
@@ -210,16 +210,20 @@ export function createHiggsfieldVideoProvider(options: {
     if (!/^[\x21-\x7e]{1,255}$/.test(input.idempotencyKey)) {
       throw new Error("Higgsfield idempotency key is invalid.");
     }
-    const settings = input.job.settings ?? {};
-    const requestBody = buildHiggsfieldVideoRequest("higgsfield-kling-25-pro-i2v", {
-      image_url: input.sourceUrl,
-      prompt: input.job.prompt,
-      duration: settings.duration ?? 5,
-      cfg_scale: settings.cfg_scale ?? 0.5,
-      negative_prompt: settings.negative_prompt ?? "",
-    }, { allowedMediaHosts: new Set(options.sourceHosts) });
-    if (!requestBody.success) throw new Error("The Kling Pro generation request failed validation.");
-    return { requestUrl: submissionUrl(), requestBody: JSON.stringify(requestBody.input) };
+    // Stored settings are re-validated against the catalog before every
+    // submission; the database only checks their shape.
+    const model = getHiggsfieldI2vModel(input.job.modelId);
+    if (!model) throw new Error("The video job model is not in the Higgsfield catalog.");
+    const settings = Object.fromEntries(
+      Object.entries(input.job.settings ?? {}).filter(([key]) => key !== "sourceAsset"),
+    );
+    const built = buildHiggsfieldI2vBody(model, {
+      sourceUrl: input.sourceUrl,
+      prompt: input.job.prompt ?? "",
+      settings,
+    });
+    if (!built.ok) throw new Error(`The ${model.name} generation request failed validation.`);
+    return { requestUrl: submissionUrl(model.path), requestBody: JSON.stringify(built.body) };
   }
 
   function parseStoredSubmission(input: {

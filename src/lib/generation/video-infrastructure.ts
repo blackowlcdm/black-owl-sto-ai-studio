@@ -138,7 +138,9 @@ function sourceUrlFromStoredRequest(requestBody: string) {
   try {
     const value: unknown = JSON.parse(requestBody);
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    const sourceUrl = (value as Record<string, unknown>).image_url;
+    // Image-to-video endpoints name the source image either image_url or first_frame_url.
+    const record = value as Record<string, unknown>;
+    const sourceUrl = record.image_url ?? record.first_frame_url;
     return typeof sourceUrl === "string" ? sourceUrl : null;
   } catch {
     return null;

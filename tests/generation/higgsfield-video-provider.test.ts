@@ -9,6 +9,7 @@ const outputs = ["cdn.output.test"];
 const requestId = "123e4567-e89b-42d3-a456-426614174000";
 const job: VideoJob = {
   id: "job-1", ownerId: "owner-1", projectId: null, idempotencyKey: "idem-1", prompt: "A gentle camera move",
+  providerId: "higgsfield", modelId: "higgsfield-kling-25-pro-i2v",
   state: "queued", attempt: 0, maxAttempts: 3, leaseToken: "lease", leaseExpiresAt: null,
   providerRequestId: null, nextPollAt: null, sourceAsset: { jobId: "source-1", outputIndex: 1 }, output: null, failure: null,
 };
@@ -149,4 +150,33 @@ test("Higgsfield honors structured retry_after_seconds without parsing human err
     assert.equal(error.retryable, true);
     return true;
   });
+});
+
+test("Higgsfield builds catalog endpoints and bodies from the job model and stored settings", () => {
+  const provider = createHiggsfieldVideoProvider({ credentials: "unit-test", sourceHosts: hosts, outputHosts: outputs });
+  const sourceUrl = "https://storage.example.test/signed/source.jpg";
+  const prepared = provider.prepareSubmission?.({
+    job: { ...job, modelId: "higgsfield-kling-o3-first-frame",
+      settings: { sourceAsset: { jobId: "source-1", outputIndex: 1 }, mode: "std", duration: 8 } },
+    sourceUrl, idempotencyKey: "idem-1",
+  });
+  assert.equal(prepared?.requestUrl, "https://api.higgsfield.ai/kling-video/o3/first-last-frame");
+  assert.deepEqual(JSON.parse(String(prepared?.requestBody)), {
+    first_frame_url: sourceUrl, prompt: "A gentle camera move",
+    mode: "std", sound: "off", duration: 8, aspect_ratio: "16:9",
+  });
+});
+
+test("Higgsfield refuses jobs whose model or stored settings are outside the catalog", () => {
+  const provider = createHiggsfieldVideoProvider({ credentials: "unit-test", sourceHosts: hosts, outputHosts: outputs });
+  const sourceUrl = "https://storage.example.test/signed/source.jpg";
+  assert.throws(() => provider.prepareSubmission?.({
+    job: { ...job, modelId: "higgsfield-unknown-model" }, sourceUrl, idempotencyKey: "idem-1",
+  }), /not in the Higgsfield catalog/);
+  assert.throws(() => provider.prepareSubmission?.({
+    job: { ...job, settings: { duration: 7 } }, sourceUrl, idempotencyKey: "idem-1",
+  }), /failed validation/);
+  assert.throws(() => provider.prepareSubmission?.({
+    job: { ...job, settings: { unexpected: true } }, sourceUrl, idempotencyKey: "idem-1",
+  }), /failed validation/);
 });

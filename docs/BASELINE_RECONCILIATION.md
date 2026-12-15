@@ -14,9 +14,19 @@ Records how the available development baselines were compared and what was integ
 
 All 26 files where A differs from B were compared line by line against the whole B tree. A contains the *earlier* architecture that B replaced: an inline image route (`src/app/api/generations/route.ts` with a hard-coded provider map), placeholder video models (`higgsfield-cinema`, `higgsfield-cinema-pro`) with unverified settings in `models.ts`, and a separate `video-workflow-form.tsx` that B folded into `generator-workspace.tsx`. B additionally has the generation service/orchestrator, model registry with validated Higgsfield schemas, video worker, webhook, uploads, `npm test`, and `standardwebhooks`. **Nothing from A was merged**: no A-only content is newer than B. `supabase/snippets/*.sql` in A are personal Studio queries and were left in place.
 
-## B vs C (blocked)
+## Update — migration recovered from staging (2026-12-15)
 
-Cannot be compared until C is pushed. Known risks when it arrives:
+The old laptop (Ubuntu) is not available; the owner approved recreating its work. Read-only `supabase migration list`/`migration fetch` against `black-owl-sto-ai-studio-staging` (ref `mvgx…`) showed the remote history ends at `20261207130000`; `20261211140000` was never applied anywhere.
+
+- The 13 earlier remote migrations match the repository files exactly (only blank lines and `BEGIN;`/`COMMIT;` differ).
+- `20261207130000_higgsfield_multi_model_i2v.sql` was restored verbatim from the remote history. It widens the Higgsfield model allowlist to nine I2V models and patches the video RPCs by exact text replacement. It does not touch grants. The app code for those extra models (registry, UI) was not recovered and is still missing.
+- **Line endings:** with `core.autocrlf=true`, Windows checkouts turned `.sql` into CRLF, so installed function bodies contained `\r` and the restored migration failed (`Expected provider assignment was not found`). `.gitattributes` now forces `*.sql` to LF. Never apply migrations from a CRLF checkout.
+- All 16 migrations applied in order on the disposable local stack; pgTAP 65/65 passed.
+- Hostname discovery (`20261211140000`, route and lib) is not recreated yet; it is scheduled with the Higgsfield video work.
+
+## B vs C (superseded by the update above)
+
+Original notes, kept for history:
 
 - **Remote history mismatch.** Staging reportedly has `20261207130000` applied. This repository lacks that file, so `supabase db push`/`migration list` against staging will report a remote-only migration. Do not apply anything to staging from this worktree until C is merged.
 - **Possible overlapping grants.** C may already restore `service_role` SELECT on `generation_jobs`. GRANT/REVOKE are idempotent, so duplicates are harmless, but keep one canonical migration.

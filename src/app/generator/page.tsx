@@ -1,5 +1,7 @@
 import { requireActiveProfile } from "@/lib/auth";
 import { isDevelopmentPreview } from "@/lib/development-preview";
+import { getActivatedProviders } from "@/lib/generation/provider-activation";
+import { geminiImageProvider } from "@/lib/generation/providers/gemini";
 import {
   PREVIEW_GENERATION_HISTORY,
   PREVIEW_PROMPTS,
@@ -144,6 +146,10 @@ export default async function GeneratorPage({
       promptSourceId={requestedPromptId ?? null}
       projects={projects}
       previewMode={false}
+      liveImageGeneration={
+        getActivatedProviders().includes("google_gemini") &&
+        geminiImageProvider.isConfigured()
+      }
     />
   );
 }

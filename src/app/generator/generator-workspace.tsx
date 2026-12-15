@@ -32,6 +32,7 @@ import {
   getModelParameterDefault,
   getModelsForWorkflow,
   resolveDefaultModel,
+  type GenerationModelId,
   type ImageMockModelId,
   type ModelParameter,
 } from "@/lib/generation/model-registry";
@@ -60,12 +61,13 @@ type WorkflowGenerationState = {
   phase: GenerationPhase;
   error: string | null;
 };
-const imageMockModels = getModelsForWorkflow("image", { selectableOnly: true })
-  .filter((model) => model.providerId === "local_mock")
-  .map((model) => {
-    const parameters = model.parameters as Readonly<Record<string, ModelParameter>>;
-    return {
-    id: model.id as ImageMockModelId,
+type ImageModelId = ImageMockModelId | GenerationModelId;
+function toImageModelOption(
+  model: ReturnType<typeof getModelsForWorkflow>[number],
+) {
+  const parameters = model.parameters as Readonly<Record<string, ModelParameter>>;
+  return {
+    id: model.id as ImageModelId,
     label: model.name,
     sizes: parameters.imageSize?.type === "select"
       ? parameters.imageSize.options as readonly ImageSize[]
@@ -77,7 +79,15 @@ const imageMockModels = getModelsForWorkflow("image", { selectableOnly: true })
       ? { min: parameters.numberOfOutputs.min, max: parameters.numberOfOutputs.max }
       : { min: 1, max: 1 },
   };
-  });
+}
+const imageMockModels = getModelsForWorkflow("image", { selectableOnly: true })
+  .filter((model) => model.providerId === "local_mock")
+  .map(toImageModelOption);
+// Gemini models are not selectable in the mock UI; they appear only when the
+// server reports that the provider is activated and configured.
+const liveImageModels = getModelsForWorkflow("image")
+  .filter((model) => model.providerId === "google_gemini")
+  .map(toImageModelOption);
 
 const defaultModel = resolveDefaultModel("image")?.id as ImageMockModelId;
 const defaultImageSize = getModelParameterDefault(defaultModel, "imageSize") as ImageSize;
@@ -167,10 +177,27 @@ const motionPromptCategories = [
 type WorkspaceGenerationResult = GenerationJobView & {
   mock?: {
     workflow: "image";
-    modelId: ImageMockModelId;
+    modelId: ImageModelId;
     modelLabel: string;
   };
 };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isGenerationJobView(value: unknown): value is GenerationJobView {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.prompt === "string" &&
+    typeof value.model === "string" &&
+    typeof value.status === "string" &&
+    typeof value.created_at === "string" &&
+    isRecord(value.settings) &&
+    Array.isArray(value.images)
+  );
+}
 
 type VideoMockRequest = {
   prompt: string;
@@ -1224,10 +1251,12 @@ function ImageOutputCanvas({
   onGenerateAgain,
   onUseAsVideoSource,
   onRetry,
+  isLive,
 }: {
   result: WorkspaceGenerationResult | null;
   outputIndex: number;
   previewMode: boolean;
+  isLive: boolean;
   generationState: WorkflowGenerationState;
   projectName: string | null;
   onOutputChange: (index: number) => void;
@@ -1304,10 +1333,12 @@ function ImageOutputCanvas({
               className="size-8 animate-spin rounded-full border-2 border-accent border-r-transparent"
             />
             <p className="text-ui font-medium text-foreground">
-              Generating mock image...
+              {isLive ? "Generating image..." : "Generating mock image..."}
             </p>
             <p className="text-caption text-muted">
-              This simulation stays in your browser.
+              {isLive
+                ? "This can take up to a minute. Keep this page open."
+                : "This simulation stays in your browser."}
             </p>
           </div>
         ) : isFailed ? (
@@ -1627,6 +1658,7 @@ export function GeneratorWorkspace({
   promptSourceId,
   promptLoadError,
   initialWorkflow = "image",
+  liveImageGeneration = false,
 }: {
   projects: ProjectOption[];
   initialResults: GenerationJobView[];
@@ -1638,11 +1670,17 @@ export function GeneratorWorkspace({
   promptSourceId: string | null;
   promptLoadError: string | null;
   initialWorkflow?: WorkflowMode;
+  liveImageGeneration?: boolean;
 }) {
+  const isLiveImage =
+    liveImageGeneration && !previewMode && liveImageModels.length > 0;
+  const imageModels = isLiveImage ? liveImageModels : imageMockModels;
   const formRef = useRef<HTMLFormElement>(null);
   const [prompt, setPrompt] = useState(initialPrompt);
   const [negativePrompt, setNegativePrompt] = useState(initialNegativePrompt);
-  const [modelId, setModelId] = useState<ImageMockModelId>(defaultModel);
+  const [modelId, setModelId] = useState<ImageModelId>(
+    isLiveImage ? liveImageModels[0].id : defaultModel,
+  );
   const [aspectRatio, setAspectRatio] = useState<(typeof ASPECT_RATIOS)[number]>(
     defaultImageAspectRatio,
   );
@@ -1686,8 +1724,8 @@ export function GeneratorWorkspace({
     results[0] ??
     null;
   const selectedModel =
-    imageMockModels.find((model) => model.id === modelId) ??
-    imageMockModels[0];
+    imageModels.find((model) => model.id === modelId) ??
+    imageModels[0];
   const isGenerating =
     imageGenerationState.phase === "validating" ||
     imageGenerationState.phase === "generating" ||
@@ -1711,7 +1749,7 @@ export function GeneratorWorkspace({
   }
 
   function handleModelChange(value: string) {
-    const model = imageMockModels.find((option) => option.id === value);
+    const model = imageModels.find((option) => option.id === value);
     if (!model) {
       return;
     }
@@ -1724,6 +1762,97 @@ export function GeneratorWorkspace({
     );
   }
 
+  function imageFormError(normalizedPrompt: string): string | null {
+    if (!normalizedPrompt || normalizedPrompt.length > 4000) {
+      return "Enter an image prompt between 1 and 4000 characters.";
+    }
+    if (
+      negativePrompt.length > 2000 ||
+      !selectedModel.sizes.some((size) => size === imageSize) ||
+      !ASPECT_RATIOS.some((ratio) => ratio === aspectRatio) ||
+      !Number.isInteger(numberOfOutputs) ||
+      numberOfOutputs < 1 ||
+      numberOfOutputs > 4
+    ) {
+      return "Review the image settings and try again.";
+    }
+    return null;
+  }
+
+  function runImageGeneration() {
+    void (isLiveImage ? runLiveImageGeneration() : runMockImageGeneration());
+  }
+
+  async function runLiveImageGeneration() {
+    if (generationLock.current || isGenerating || previewMode) {
+      return;
+    }
+    generationLock.current = true;
+    updateGenerationState("image", "validating");
+    try {
+      const normalizedPrompt = prompt.trim();
+      const formError = imageFormError(normalizedPrompt);
+      if (formError) {
+        updateGenerationState("image", "failed", formError);
+        return;
+      }
+
+      updateGenerationState("image", "generating");
+      const response = await fetch("/api/generations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workflow: "image",
+          model: modelId,
+          prompt: normalizedPrompt,
+          negativePrompt: negativePrompt.trim() || null,
+          projectId: projectId || null,
+          aspectRatio,
+          imageSize,
+          numberOfOutputs,
+        }),
+      });
+      const payload: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        const message =
+          isRecord(payload) && typeof payload.error === "string"
+            ? payload.error
+            : "Image generation failed. Please try again later.";
+        updateGenerationState("image", "failed", message);
+        return;
+      }
+      const job = isRecord(payload) ? payload.job : null;
+      if (!isGenerationJobView(job)) {
+        updateGenerationState(
+          "image",
+          "failed",
+          "The server returned an unexpected response. Check the Asset Library before retrying.",
+        );
+        return;
+      }
+      setResults((current) => [job, ...current]);
+      setSelectedResultId(job.id);
+      setSelectedOutputIndex(0);
+      if (job.status === "completed") {
+        updateGenerationState("image", "success");
+      } else {
+        updateGenerationState(
+          "image",
+          "failed",
+          job.error_message ?? "Image generation did not complete.",
+        );
+      }
+    } catch {
+      updateGenerationState(
+        "image",
+        "failed",
+        "The request could not reach the server. Check your connection and the Asset Library before retrying.",
+      );
+    } finally {
+      generationLock.current = false;
+    }
+  }
+
   async function runMockImageGeneration() {
     if (generationLock.current || isGenerating || previewMode) {
       return;
@@ -1733,27 +1862,9 @@ export function GeneratorWorkspace({
     try {
       await new Promise<void>((resolve) => window.setTimeout(resolve, 100));
       const normalizedPrompt = prompt.trim();
-      if (!normalizedPrompt || normalizedPrompt.length > 4000) {
-        updateGenerationState(
-          "image",
-          "failed",
-          "Enter an image prompt between 1 and 4000 characters.",
-        );
-        return;
-      }
-      if (
-        negativePrompt.length > 2000 ||
-        !selectedModel.sizes.some((size) => size === imageSize) ||
-        !ASPECT_RATIOS.some((ratio) => ratio === aspectRatio) ||
-        !Number.isInteger(numberOfOutputs) ||
-        numberOfOutputs < 1 ||
-        numberOfOutputs > 4
-      ) {
-        updateGenerationState(
-          "image",
-          "failed",
-          "Review the image settings and try again.",
-        );
+      const formError = imageFormError(normalizedPrompt);
+      if (formError) {
+        updateGenerationState("image", "failed", formError);
         return;
       }
 
@@ -1819,7 +1930,7 @@ export function GeneratorWorkspace({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (workflowMode === "image") {
-      void runMockImageGeneration();
+      runImageGeneration();
     }
   }
 
@@ -2070,15 +2181,16 @@ export function GeneratorWorkspace({
     const savedSize = IMAGE_SIZES.find(
       (size) => size === result.settings.imageSize,
     );
-    const compatibleModelId =
-      result.mock
+    const compatibleModelId = isLiveImage
+      ? result.model
+      : result.mock
         ? result.mock.modelId
         : savedSize === "0.5K" || savedSize === "4K"
           ? "mock-image-studio"
           : defaultModel;
     const compatibleModel =
-      imageMockModels.find((model) => model.id === compatibleModelId) ??
-      imageMockModels[0];
+      imageModels.find((model) => model.id === compatibleModelId) ??
+      imageModels[0];
     setModelId(compatibleModel.id);
     setImageSize(
       savedSize &&
@@ -2305,7 +2417,7 @@ export function GeneratorWorkspace({
                   onChange={(event) => handleModelChange(event.target.value)}
                   value={modelId}
                 >
-                  {imageMockModels.map((model) => (
+                  {imageModels.map((model) => (
                     <option key={model.id} value={model.id}>
                       {model.label}
                     </option>
@@ -2392,8 +2504,9 @@ export function GeneratorWorkspace({
               </details>
             </div>
             <p className="text-caption leading-5 text-muted">
-              Mock generation runs locally. No provider request, usage charge, or
-              backend job is created.
+              {isLiveImage
+                ? "Images are generated by Google Gemini, billed per image, and saved privately to the Asset Library."
+                : "Mock generation runs locally. No provider request, usage charge, or backend job is created."}
             </p>
           </section>
 
@@ -2411,10 +2524,10 @@ export function GeneratorWorkspace({
               {imageGenerationState.phase === "validating"
                 ? "Validating..."
                 : imageGenerationState.phase === "generating"
-                  ? "Generating mock image..."
+                  ? isLiveImage ? "Generating image..." : "Generating mock image..."
                   : previewMode
                     ? "Disabled in preview"
-                    : "Generate mock image"}
+                    : isLiveImage ? "Generate image" : "Generate mock image"}
             </Button>
             <Button
               onClick={() => {
@@ -2438,13 +2551,21 @@ export function GeneratorWorkspace({
             {previewMode
               ? "Generation is disabled in Development Preview."
               : imageGenerationState.error ??
-                (imageGenerationState.phase === "success"
-                  ? "Mock result ready. No provider was called."
-                  : imageGenerationState.phase === "generating"
-                    ? "Creating a local-only image preview."
-                    : imageGenerationState.phase === "validating"
-                      ? "Checking the prompt and selected settings."
-                    : "Select a mock model and generate a local preview.")}
+                (isLiveImage
+                  ? imageGenerationState.phase === "success"
+                    ? "Image ready and saved to the Asset Library."
+                    : imageGenerationState.phase === "generating"
+                      ? `Generating with ${selectedModel.label}. Each image uses paid provider credits.`
+                      : imageGenerationState.phase === "validating"
+                        ? "Checking the prompt and selected settings."
+                        : "Each generated image uses paid provider credits."
+                  : imageGenerationState.phase === "success"
+                    ? "Mock result ready. No provider was called."
+                    : imageGenerationState.phase === "generating"
+                      ? "Creating a local-only image preview."
+                      : imageGenerationState.phase === "validating"
+                        ? "Checking the prompt and selected settings."
+                        : "Select a mock model and generate a local preview.")}
           </p>
         </form>
 
@@ -2495,8 +2616,9 @@ export function GeneratorWorkspace({
             onOutputChange={setSelectedOutputIndex}
             onUseAsVideoSource={useImageAsVideoSource}
             onRetry={() => {
-              void runMockImageGeneration();
+              runImageGeneration();
             }}
+            isLive={isLiveImage}
             outputIndex={selectedOutputIndex}
             previewMode={previewMode}
             result={selectedResult}

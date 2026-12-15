@@ -159,7 +159,11 @@ export function createGenerationApiHandler<TClient>(
         return Response.json(result);
       } catch (error) {
         if (error instanceof GenerationServiceException) {
-          console.error("Generation orchestration failed.", error.category);
+          console.error(
+            "Generation orchestration failed.",
+            error.category,
+            error.providerStatus ?? "no provider status",
+          );
           return serviceErrorResponse(error);
         }
         return unexpectedErrorResponse(error);

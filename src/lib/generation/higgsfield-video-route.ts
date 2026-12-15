@@ -2,6 +2,7 @@ import "server-only";
 
 import { getAuthState } from "@/lib/auth";
 import { createVideoGenerationJob } from "@/lib/generation/create-video-job";
+import { createHiggsfieldEstimateHandler } from "@/lib/generation/higgsfield-estimate-api";
 import { createHiggsfieldVideoHandlers, type VideoJobSnapshot } from "@/lib/generation/higgsfield-video-api";
 import { parseVideoOutputHosts } from "@/lib/generation/video-output-hosts";
 import { runHiggsfieldVideoJob } from "@/lib/generation/higgsfield-video-worker";
@@ -25,37 +26,46 @@ function snapshot(row: GenerationJobRow): VideoJobSnapshot {
   };
 }
 
+async function authenticateActiveUser() {
+  const client = await createClient();
+  const auth = await getAuthState(client);
+  return auth.status === "authenticated" ? auth.context.userId : null;
+}
+
+/** True when the server has everything a real Higgsfield video job needs. */
+export function isHiggsfieldVideoReady() {
+  try {
+    return resolveHiggsfieldCredentialConfig(process.env).ok &&
+      resolveHiggsfieldWebhookConfiguration(process.env).ok &&
+      parseVideoOutputHosts(process.env.HIGGSFIELD_VIDEO_OUTPUT_HOSTS).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export const estimateVideoCost = createHiggsfieldEstimateHandler({
+  authenticate: authenticateActiveUser,
+  credentials() {
+    const config = resolveHiggsfieldCredentialConfig(process.env);
+    return config.ok ? config.value.credentials : null;
+  },
+});
+
 export const videoJobHandlers = createHiggsfieldVideoHandlers({
-  async authenticate() {
-    const client = await createClient();
-    const auth = await getAuthState(client);
-    return auth.status === "authenticated" ? auth.context.userId : null;
-  },
-  ready() {
-    try {
-      return resolveHiggsfieldCredentialConfig(process.env).ok &&
-        resolveHiggsfieldWebhookConfiguration(process.env).ok &&
-        parseVideoOutputHosts(process.env.HIGGSFIELD_VIDEO_OUTPUT_HOSTS).length > 0;
-    } catch {
-      return false;
-    }
-  },
+  authenticate: authenticateActiveUser,
+  ready: isHiggsfieldVideoReady,
   async create(input) {
     const client = await createClient();
     const result = await createVideoGenerationJob({
       userClient: client,
       actorId: input.actorId,
       projectId: input.projectId,
-      model: "higgsfield-kling-25-pro-i2v",
+      model: input.modelId,
       prompt: input.prompt,
       sourceAssetId: input.sourceAssetId,
       sourceJobId: input.sourceJobId,
       sourceOutputIndex: input.sourceOutputIndex,
-      settings: {
-        duration: input.duration,
-        cfg_scale: input.cfgScale,
-        negative_prompt: input.negativePrompt,
-      },
+      settings: input.settings,
       idempotencyKey: input.idempotencyKey,
     });
     return snapshot(result);

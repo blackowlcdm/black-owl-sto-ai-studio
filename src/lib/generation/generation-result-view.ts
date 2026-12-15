@@ -1,5 +1,6 @@
 import type { GenerationJobRow } from "../supabase/database.types";
 import { GENERATION_IMAGE_MAX_BYTES } from "./image-output-pipeline";
+import { VIDEO_OUTPUT_MAX_BYTES } from "./video-infrastructure";
 
 export type StoredGenerationImage = {
   path: string;
@@ -25,7 +26,39 @@ export type GenerationJobView = Pick<
   | "error_message"
   | "created_at"
   | "completed_at"
-> & { images: GenerationImageView[] };
+> & { images: GenerationImageView[]; video?: GenerationVideoView | null };
+
+export type StoredGenerationVideo = {
+  path: string;
+  mimeType: "video/mp4";
+  bytes: number;
+};
+
+export type GenerationVideoView = StoredGenerationVideo & {
+  url: string | null;
+  downloadUrl: string | null;
+};
+
+export type GenerationVideoLinkFactory = (
+  video: StoredGenerationVideo,
+) => Promise<{ url: string; downloadUrl: string | null }>;
+
+// Only the exact private path the video worker writes is accepted.
+function readStoredVideo(value: unknown, job: GenerationJobRow): StoredGenerationVideo | null {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !("video" in value)) return null;
+  const video = value.video;
+  if (!video || typeof video !== "object" || Array.isArray(video)) return null;
+  const record = video as Record<string, unknown>;
+  if (
+    record.path !== `${job.user_id}/${job.id}/video-${job.id}.mp4` ||
+    record.mimeType !== "video/mp4" ||
+    typeof record.bytes !== "number" ||
+    !Number.isSafeInteger(record.bytes) ||
+    record.bytes < 1 ||
+    record.bytes > VIDEO_OUTPUT_MAX_BYTES
+  ) return null;
+  return { path: record.path, mimeType: "video/mp4", bytes: record.bytes };
+}
 
 export type GenerationDownloadFilename = (
   image: StoredGenerationImage,
@@ -69,6 +102,7 @@ function readStoredImages(value: unknown, job: GenerationJobRow): StoredGenerati
 export async function buildGenerationJobView(
   job: GenerationJobRow,
   createLinks: GenerationImageLinkFactory,
+  createVideoLinks?: GenerationVideoLinkFactory,
 ): Promise<GenerationJobView> {
   const images = job.status === "completed" ? readStoredImages(job.result_metadata, job) : [];
   const imageViews = await Promise.all(images.map(async (image, index) => {
@@ -92,5 +126,20 @@ export async function buildGenerationJobView(
     created_at: job.created_at,
     completed_at: job.completed_at,
     images: imageViews,
+    video: await videoView(job, createVideoLinks),
   };
+}
+
+async function videoView(
+  job: GenerationJobRow,
+  createVideoLinks: GenerationVideoLinkFactory | undefined,
+): Promise<GenerationVideoView | null> {
+  const video = job.status === "completed" ? readStoredVideo(job.result_metadata, job) : null;
+  if (!video) return null;
+  if (!createVideoLinks) return { ...video, url: null, downloadUrl: null };
+  try {
+    return { ...video, ...await createVideoLinks(video) };
+  } catch {
+    return { ...video, url: null, downloadUrl: null };
+  }
 }

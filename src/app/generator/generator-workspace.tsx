@@ -37,11 +37,24 @@ import {
   type ModelParameter,
 } from "@/lib/generation/model-registry";
 import { createAssetKey } from "@/lib/assets";
+import {
+  HIGGSFIELD_I2V_MODELS,
+  validateHiggsfieldI2vPrompt,
+} from "@/lib/generation/providers/higgsfield-i2v-catalog";
 import type {
   GenerationImageView,
   GenerationJobView,
 } from "@/lib/generation/results";
 import type { ProjectRow } from "@/lib/supabase/database.types";
+import {
+  defaultHiggsfieldFormValues,
+  defaultHiggsfieldModel,
+  HiggsfieldVideoSettings,
+  toHiggsfieldSettings,
+  type HiggsfieldFormValues,
+  type HiggsfieldI2vModelId,
+  type HiggsfieldSettings,
+} from "./higgsfield-video-settings";
 
 type ProjectOption = Pick<ProjectRow, "id" | "name">;
 
@@ -94,6 +107,7 @@ const defaultImageSize = getModelParameterDefault(defaultModel, "imageSize") as 
 const defaultImageAspectRatio = getModelParameterDefault(defaultModel, "aspectRatio") as (typeof ASPECT_RATIOS)[number];
 const defaultOutputCount = getModelParameterDefault(defaultModel, "numberOfOutputs") as number;
 const defaultVideoModel = resolveDefaultModel("image_to_video")?.id as VideoGenerationModelId;
+const mockVideoModels = VIDEO_GENERATION_MODELS.filter((model) => model.id.startsWith("mock-video-"));
 const defaultVideoDuration = getModelParameterDefault(defaultVideoModel, "duration") as VideoDuration;
 const defaultVideoAspectRatio = getModelParameterDefault(defaultVideoModel, "aspectRatio") as VideoAspectRatio;
 const defaultVideoResolution = getModelParameterDefault(defaultVideoModel, "resolution") as VideoResolution;
@@ -205,8 +219,9 @@ type VideoMockRequest = {
   sourceImageName: string;
   projectId: string | null;
   projectName: string | null;
-  modelId: VideoGenerationModelId;
+  modelId: VideoGenerationModelId | HiggsfieldI2vModelId;
   modelLabel: string;
+  providerSettings?: HiggsfieldSettings;
   duration: VideoDuration;
   aspectRatio: VideoAspectRatio;
   resolution: VideoResolution;
@@ -315,7 +330,9 @@ function VideoWorkflow({
   isGenerating,
   onGenerationStateChange,
   onGenerate,
+  liveVideoGeneration,
 }: {
+  liveVideoGeneration: boolean;
   projects: ProjectOption[];
   results: WorkspaceGenerationResult[];
   previewMode: boolean;
@@ -342,6 +359,11 @@ function VideoWorkflow({
   const [aspectRatio, setAspectRatio] = useState<VideoAspectRatio>(defaultVideoAspectRatio);
   const [resolution, setResolution] = useState<VideoResolution>(defaultVideoResolution);
   const [motionOption, setMotionOption] = useState(defaultVideoMotionOption ?? "");
+  const [higgsfieldModelId, setHiggsfieldModelId] =
+    useState<HiggsfieldI2vModelId>(defaultHiggsfieldModel.id);
+  const [higgsfieldValues, setHiggsfieldValues] = useState<HiggsfieldFormValues>(
+    () => defaultHiggsfieldFormValues(defaultHiggsfieldModel),
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const localPreviewUrls = useRef(new Set<string>());
 
@@ -408,8 +430,13 @@ function VideoWorkflow({
         }
       : null;
   const selectedModel =
-    getVideoGenerationModel(modelId) ?? VIDEO_GENERATION_MODELS[0];
-  const isHiggsfieldModel = modelId === "higgsfield-kling-25-pro-i2v";
+    getVideoGenerationModel(modelId) ?? mockVideoModels[0];
+  // With a configured server, the workflow runs real Higgsfield jobs only;
+  // otherwise it offers the clearly labelled local mock models.
+  const isHiggsfieldModel = liveVideoGeneration;
+  const higgsfieldModel =
+    HIGGSFIELD_I2V_MODELS.find((model) => model.id === higgsfieldModelId) ?? defaultHiggsfieldModel;
+  const activeModelLabel = isHiggsfieldModel ? higgsfieldModel.name : "mock";
 
   async function handleGenerate() {
     if (isGenerating) {
@@ -432,6 +459,22 @@ function VideoWorkflow({
       );
       return;
     }
+    let providerSettings: HiggsfieldSettings | undefined;
+    if (isHiggsfieldModel) {
+      if (!validateHiggsfieldI2vPrompt(higgsfieldModel, motionPrompt)) {
+        onGenerationStateChange(
+          "failed",
+          `${higgsfieldModel.name} needs a motion prompt of ${higgsfieldModel.promptMinLength}-${higgsfieldModel.promptMaxLength} characters.`,
+        );
+        return;
+      }
+      const converted = toHiggsfieldSettings(higgsfieldModel, higgsfieldValues);
+      if (!converted.ok) {
+        onGenerationStateChange("failed", converted.message);
+        return;
+      }
+      providerSettings = converted.settings;
+    }
     onGenerate({
       prompt: motionPrompt.trim(),
       sourceImageUrl: selectedVideoSource.url,
@@ -439,8 +482,9 @@ function VideoWorkflow({
       projectId: projectId || null,
       projectName:
         projects.find((project) => project.id === projectId)?.name ?? null,
-      modelId: selectedModel.id,
-      modelLabel: selectedModel.label,
+      modelId: isHiggsfieldModel ? higgsfieldModel.id : selectedModel.id,
+      modelLabel: isHiggsfieldModel ? higgsfieldModel.name : selectedModel.label,
+      ...(providerSettings ? { providerSettings } : {}),
       duration,
       aspectRatio,
       resolution,
@@ -572,7 +616,7 @@ function VideoWorkflow({
             Image-to-Video
           </h2>
         </div>
-        <Badge variant="outline">UI preview</Badge>
+        <Badge variant="outline">{isHiggsfieldModel ? "Higgsfield" : "UI preview"}</Badge>
       </header>
 
       <section className="space-y-3">
@@ -580,7 +624,9 @@ function VideoWorkflow({
           <div className="min-w-0">
             <h3 className="text-ui font-medium text-secondary">Source image</h3>
             <p className="mt-1 text-caption text-muted">
-              History or local preview. Kling uploads are stored privately when submitted.
+              {isHiggsfieldModel
+                ? "Pick an image from History or upload one. Uploads are stored privately when submitted."
+                : "History or local preview. Local uploads are checked and discarded in this demo."}
             </p>
           </div>
         </div>
@@ -930,6 +976,19 @@ function VideoWorkflow({
       </div>
 
       <div className="space-y-2 border-t border-border-subtle pt-2">
+        {isHiggsfieldModel ? (
+          <HiggsfieldVideoSettings
+            disabled={isGenerating}
+            modelId={higgsfieldModel.id}
+            onModelChange={(model) => {
+              setHiggsfieldModelId(model.id);
+              setHiggsfieldValues(defaultHiggsfieldFormValues(model));
+            }}
+            onValuesChange={setHiggsfieldValues}
+            values={higgsfieldValues}
+          />
+        ) : (
+          <>
         <div className="flex items-center justify-between gap-3">
           <label
             className="shrink-0 text-small font-medium text-secondary"
@@ -943,7 +1002,7 @@ function VideoWorkflow({
             onChange={(event) => handleModelChange(event.target.value)}
             value={modelId}
           >
-            {VIDEO_GENERATION_MODELS.map((model) => (
+            {mockVideoModels.map((model) => (
               <option key={model.id} value={model.id}>
                 {model.label}
               </option>
@@ -978,7 +1037,7 @@ function VideoWorkflow({
                 ))}
               </select>
             </div>
-            {!isHiggsfieldModel ? <div className="space-y-1">
+            <div className="space-y-1">
               <label
                 className="text-caption font-medium text-muted"
                 htmlFor="video-aspect-ratio"
@@ -999,8 +1058,8 @@ function VideoWorkflow({
                   </option>
                 ))}
               </select>
-            </div> : null}
-            {!isHiggsfieldModel ? <div className="space-y-1">
+            </div>
+            <div className="space-y-1">
               <label
                 className="text-caption font-medium text-muted"
                 htmlFor="video-resolution"
@@ -1021,7 +1080,7 @@ function VideoWorkflow({
                   </option>
                 ))}
               </select>
-            </div> : null}
+            </div>
             {selectedModel.motionOptions.length > 0 ? (
               <div className="space-y-1">
                 <label
@@ -1046,6 +1105,9 @@ function VideoWorkflow({
             ) : null}
           </div>
         </details>
+
+          </>
+        )}
       </div>
 
       <div className="space-y-2 border-t border-border-subtle pt-3">
@@ -1060,12 +1122,12 @@ function VideoWorkflow({
           {generationState.phase === "validating"
             ? "Validating..."
             : generationState.phase === "submitting"
-              ? `Submitting ${isHiggsfieldModel ? "Kling Pro" : "mock"} job...`
+              ? `Submitting ${activeModelLabel} job...`
               : generationState.phase === "queued"
                 ? "Job queued..."
                 : generationState.phase === "processing"
-                  ? `Processing ${isHiggsfieldModel ? "Kling Pro" : "mock"} job...`
-                  : `Submit ${isHiggsfieldModel ? "Kling 2.5 Turbo Pro" : "mock video"} job`}
+                  ? `Processing ${activeModelLabel} job...`
+                  : isHiggsfieldModel ? `Generate video with ${higgsfieldModel.name}` : "Submit mock video job"}
         </Button>
         <p
           className="text-caption text-muted"
@@ -1078,16 +1140,18 @@ function VideoWorkflow({
               (generationState.phase === "submitting"
                 ? isHiggsfieldModel ? "Submitting to Higgsfield using the server-side job lifecycle." : "Submitting to the local, in-memory mock job service. No provider is called."
                 : generationState.phase === "queued"
-                  ? isHiggsfieldModel ? "Kling Pro job queued; polling its authenticated status." : "Mock job queued; polling local job status."
+                  ? isHiggsfieldModel ? `${higgsfieldModel.name} job queued; checking its status.` : "Mock job queued; polling local job status."
                   : generationState.phase === "processing"
-                    ? isHiggsfieldModel ? "Kling Pro is processing this job." : "Mock provider lifecycle is processing this job."
+                    ? isHiggsfieldModel ? `${higgsfieldModel.name} is generating this video. This can take several minutes.` : "Mock provider lifecycle is processing this job."
                     : generationState.phase === "completed"
-                      ? isHiggsfieldModel ? "Kling Pro completed; output is stored privately." : "Mock lifecycle completed; no video file or persistent asset was created."
+                      ? isHiggsfieldModel ? "Video ready and saved privately to the Asset Library." : "Mock lifecycle completed; no video file or persistent asset was created."
                       : generationState.phase === "cancelled"
-                        ? isHiggsfieldModel ? "Kling Pro cancellation was processed." : "Mock lifecycle cancelled; no video file was created."
+                        ? isHiggsfieldModel ? "Cancellation was processed." : "Mock lifecycle cancelled; no video file was created."
                         : generationState.phase === "validating"
                           ? "Checking the motion prompt and selected source image."
-                          : "Local development only. Jobs are in memory and do not create a persistent record or asset.")}
+                          : isHiggsfieldModel
+                            ? "Generates a real video with Higgsfield. Successful videos are charged to the Higgsfield account."
+                            : "Local development only. Jobs are in memory and do not create a persistent record or asset.")}
         </p>
         <p className="text-caption text-muted" role="note">
           {isHiggsfieldModel ? "Choose an owned History image or upload a PNG/JPEG (up to 25 MiB). Uploads stay in private Storage; provider credentials remain server-side." : "Demo only: uploaded bytes are checked and discarded; no image pixels reach a provider, and no video file is created."}
@@ -1502,7 +1566,9 @@ function VideoOutputCanvas({
   onCancel,
   canCancel,
   canRetry,
+  isLive,
 }: {
+  isLive: boolean;
   result: VideoMockResult | null;
   generationState: WorkflowGenerationState;
   onRetry: () => void;
@@ -1530,7 +1596,7 @@ function VideoOutputCanvas({
         <h2 className="text-h3 font-semibold text-foreground">Video canvas</h2>
         <p className="mt-1 text-caption text-muted">
           Source image <span aria-hidden="true">→</span> Motion prompt{" "}
-          <span aria-hidden="true">→</span> {result?.provider === "higgsfield" ? "Kling Pro output" : "Mock job output"}
+          <span aria-hidden="true">→</span> {result?.provider === "higgsfield" ? `${result.modelLabel} output` : isLive ? "Higgsfield video output" : "Mock job output"}
         </p>
       </header>
       <div className="relative flex aspect-video min-h-[280px] w-full items-center justify-center overflow-hidden rounded-md bg-surface-elevated sm:min-h-[360px]">
@@ -1546,10 +1612,10 @@ function VideoOutputCanvas({
             />
             <p className="text-ui font-medium text-foreground">
               {generationState.phase === "submitting"
-                ? result?.provider === "higgsfield" ? "Submitting Kling Pro job..." : "Submitting mock job..."
+                ? result?.provider === "higgsfield" ? `Submitting ${result.modelLabel} job...` : "Submitting mock job..."
                 : generationState.phase === "queued"
-                  ? result?.provider === "higgsfield" ? "Kling Pro job queued..." : "Mock job queued..."
-                  : result?.provider === "higgsfield" ? "Kling Pro processing..." : "Mock job processing..."}
+                  ? result?.provider === "higgsfield" ? `${result.modelLabel} job queued...` : "Mock job queued..."
+                  : result?.provider === "higgsfield" ? `${result.modelLabel} is generating...` : "Mock job processing..."}
             </p>
             <p className="text-caption text-muted">{result?.provider === "higgsfield" ? "Progress is retrieved through the authenticated server lifecycle." : "No external provider is called."}</p>
             {canCancel ? (
@@ -1565,7 +1631,7 @@ function VideoOutputCanvas({
             role="alert"
           >
             <p className="text-ui font-medium text-foreground">
-              {result?.provider === "higgsfield" ? "Kling Pro job failed" : "Video mock job failed"}
+              {result?.provider === "higgsfield" ? `${result.modelLabel} job failed` : "Video mock job failed"}
             </p>
             <p className="text-small text-muted">
               {generationState.error ?? "Check the prompt and source image."}
@@ -1576,12 +1642,12 @@ function VideoOutputCanvas({
           </div>
         ) : generationState.phase === "cancelled" ? (
           <div className="px-5 text-center" role="status">
-            <p className="text-ui font-medium text-foreground">{result?.provider === "higgsfield" ? "Kling Pro job cancelled" : "Mock job cancelled"}</p>
+            <p className="text-ui font-medium text-foreground">{result?.provider === "higgsfield" ? `${result.modelLabel} job cancelled` : "Mock job cancelled"}</p>
             <p className="mt-1 text-caption text-muted">No video output was created.</p>
           </div>
         ) : result && generationState.phase === "completed" ? (
           result.provider === "higgsfield" && result.videoUrl ? (
-            <video className="h-full w-full object-contain" controls playsInline preload="metadata" aria-label="Generated Kling Pro video">
+            <video className="h-full w-full object-contain" controls playsInline preload="metadata" aria-label={`Generated ${result.modelLabel} video`}>
               <source src={result.videoUrl} type="video/mp4" />
             </video>
           ) : result.provider === "higgsfield" ? (
@@ -1636,7 +1702,7 @@ function VideoOutputCanvas({
           </div>
           <div className="rounded-md border border-border-subtle bg-surface px-3 py-3 text-small text-secondary" role="status">
             {result.provider === "higgsfield" ? (
-              <><p className="font-medium text-foreground">Kling Pro output · private application Storage</p><p className="mt-1 text-caption text-muted">Job {result.id} · signed playback URL expires shortly.</p></>
+              <><p className="font-medium text-foreground">{result.modelLabel} output · private application Storage</p><p className="mt-1 text-caption text-muted">Job {result.id} · signed playback URL expires shortly.</p></>
             ) : (
               <><p className="font-medium text-foreground">{result.output?.label ?? "Mock output metadata"}</p><p className="mt-1">{result.output?.message ?? "Lifecycle completed. No playable video fixture is configured."}</p><p className="mt-1 text-caption text-muted">Job {result.id} · local mock provider · in-memory only</p></>
             )}
@@ -1659,6 +1725,7 @@ export function GeneratorWorkspace({
   promptLoadError,
   initialWorkflow = "image",
   liveImageGeneration = false,
+  liveVideoGeneration = false,
 }: {
   projects: ProjectOption[];
   initialResults: GenerationJobView[];
@@ -1671,6 +1738,7 @@ export function GeneratorWorkspace({
   promptLoadError: string | null;
   initialWorkflow?: WorkflowMode;
   liveImageGeneration?: boolean;
+  liveVideoGeneration?: boolean;
 }) {
   const isLiveImage =
     liveImageGeneration && !previewMode && liveImageModels.length > 0;
@@ -1938,7 +2006,7 @@ export function GeneratorWorkspace({
     request: VideoMockRequest,
     validationLockAcquired = false,
   ) {
-    if (request.modelId === "higgsfield-kling-25-pro-i2v") {
+    if (request.modelId.startsWith("higgsfield-")) {
       await runHiggsfieldVideoGeneration(request, validationLockAcquired);
       return;
     }
@@ -2047,7 +2115,7 @@ export function GeneratorWorkspace({
 
   async function runHiggsfieldVideoGeneration(request: VideoMockRequest, validationLockAcquired = false) {
     if ((generationLock.current && !validationLockAcquired) || previewMode) {
-      updateGenerationState("video", "failed", "Kling Pro generation is unavailable in Development Preview or while another job is active.");
+      updateGenerationState("video", "failed", "Higgsfield generation is unavailable in Development Preview or while another job is active.");
       return;
     }
     generationLock.current = true;
@@ -2077,25 +2145,21 @@ export function GeneratorWorkspace({
           sourceAssetId,
           projectId: request.projectId,
           idempotencyKey: request.idempotencyKey,
-          settings: {
-            duration: request.duration === "10s" ? 10 : 5,
-            cfg_scale: 0.5,
-            negative_prompt: "",
-          },
+          settings: request.providerSettings ?? {},
         }),
       });
       const submitted = await response.json() as {
         job?: { id: string; status: GenerationPhase; createdAt: string; retryAllowed?: boolean; error?: string | null };
         error?: string;
       };
-      if (!response.ok || !submitted.job) throw new Error(submitted.error ?? "Kling Pro job could not be submitted.");
+      if (!response.ok || !submitted.job) throw new Error(submitted.error ?? `${request.modelLabel} job could not be submitted.`);
       const jobId = submitted.job.id;
       const submittedTerminal = ["completed", "failed", "cancelled"].includes(submitted.job.status);
       setVideoResult({ ...request, id: jobId, createdAt: submitted.job.createdAt, provider: "higgsfield", videoUrl: null, terminal: submittedTerminal, retryAllowed: submitted.job.retryAllowed, output: null });
       updateGenerationState("video", submitted.job.status === "failed" ? "failed" : "queued", submitted.job.error ?? null);
       await pollHiggsfieldVideoJob(jobId, true);
     } catch (error) {
-      updateGenerationState("video", "failed", error instanceof Error ? error.message : "Kling Pro job failed.");
+      updateGenerationState("video", "failed", error instanceof Error ? error.message : `${request.modelLabel} job failed.`);
     } finally {
       generationLock.current = false;
     }
@@ -2105,14 +2169,15 @@ export function GeneratorWorkspace({
     if (generationLock.current && !lockAlreadyHeld) return;
     if (!lockAlreadyHeld) generationLock.current = true;
     try {
-      for (let attempt = 0; attempt < 80; attempt += 1) {
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 1_500));
+      // Video models can take several minutes; poll every 3 s for up to 15 minutes.
+      for (let attempt = 0; attempt < 300; attempt += 1) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 3_000));
         const pollResponse = await fetch(`/api/video-jobs/${encodeURIComponent(jobId)}/poll`, { method: "POST" });
         const pollPayload = await pollResponse.json() as {
           job?: { status: "queued" | "processing" | "completed" | "failed" | "cancelled"; error: string | null; videoUrl: string | null; retryAllowed?: boolean };
           error?: string;
         };
-        if (!pollResponse.ok || !pollPayload.job) throw new Error(pollPayload.error ?? "Kling Pro status could not be retrieved.");
+        if (!pollResponse.ok || !pollPayload.job) throw new Error(pollPayload.error ?? "Video job status could not be retrieved.");
         if (pollPayload.job.status === "completed") {
           setVideoResult((current) => current ? { ...current, videoUrl: pollPayload.job?.videoUrl ?? null, terminal: true } : current);
           updateGenerationState("video", "completed");
@@ -2120,7 +2185,7 @@ export function GeneratorWorkspace({
         }
         if (pollPayload.job.status === "failed") {
           setVideoResult((current) => current ? { ...current, terminal: true, retryAllowed: pollPayload.job?.retryAllowed } : current);
-          updateGenerationState("video", "failed", pollPayload.job.error ?? "Kling Pro generation failed.");
+          updateGenerationState("video", "failed", pollPayload.job.error ?? "Video generation failed.");
           return;
         }
         if (pollPayload.job.status === "cancelled") {
@@ -2130,9 +2195,9 @@ export function GeneratorWorkspace({
         }
         updateGenerationState("video", pollPayload.job.status);
       }
-      throw new Error("Kling Pro polling timed out. The persisted job may still be active.");
+      throw new Error("Stopped checking after 15 minutes. The job may still finish; check History or the Asset Library later.");
     } catch (error) {
-      updateGenerationState("video", "failed", error instanceof Error ? error.message : "Kling Pro status could not be retrieved.");
+      updateGenerationState("video", "failed", error instanceof Error ? error.message : "Video job status could not be retrieved.");
     } finally {
       if (!lockAlreadyHeld) generationLock.current = false;
     }
@@ -2571,6 +2636,7 @@ export function GeneratorWorkspace({
 
         <VideoWorkflow
           isVisible={workflowMode === "video"}
+          liveVideoGeneration={liveVideoGeneration && !previewMode}
           onSourceSelect={(key) => {
             setVideoSourceKey(key);
             if (videoGenerationState.phase === "failed") {
@@ -2637,6 +2703,7 @@ export function GeneratorWorkspace({
             canCancel={videoGenerationState.phase === "queued" || videoGenerationState.phase === "processing"}
             generationState={videoGenerationState}
             onCancel={() => void cancelVideoGeneration()}
+            isLive={liveVideoGeneration && !previewMode}
             onRetry={retryVideoGeneration}
             result={videoResult}
           />

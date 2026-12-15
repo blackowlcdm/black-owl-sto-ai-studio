@@ -1,7 +1,7 @@
-import type { GenerationImageView } from "@/lib/generation/results";
+import type { GenerationImageView, GenerationVideoView } from "@/lib/generation/results";
 import type { GenerationJobRow } from "@/lib/supabase/database.types";
 
-export type AssetMimeType = "image/png" | "image/jpeg" | "image/svg+xml";
+export type AssetMimeType = "image/png" | "image/jpeg" | "image/svg+xml" | "video/mp4";
 
 export type AssetView = {
   id: string;
@@ -21,6 +21,7 @@ export type AssetView = {
   width: number | null;
   height: number | null;
   imageUrl: string | null;
+  videoUrl?: string | null;
   downloadUrl: string | null;
 };
 
@@ -60,13 +61,15 @@ export function assetFilename(
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "")
       .slice(0, 48)
-      .replace(/-+$/g, "") || "generated-image";
+      .replace(/-+$/g, "") || (mimeType === "video/mp4" ? "generated-video" : "generated-image");
   const extension =
-    mimeType === "image/jpeg"
-      ? "jpg"
-      : mimeType === "image/svg+xml"
-        ? "svg"
-        : "png";
+    mimeType === "video/mp4"
+      ? "mp4"
+      : mimeType === "image/jpeg"
+        ? "jpg"
+        : mimeType === "image/svg+xml"
+          ? "svg"
+          : "png";
 
   return `${slug}-${jobId.slice(0, 8)}-${outputIndex}.${extension}`;
 }
@@ -109,5 +112,34 @@ export function createAssetView(
     height: null,
     imageUrl: image.url,
     downloadUrl: image.downloadUrl,
+  };
+}
+
+/** A generated video is exposed as output 1 of its job. */
+export function createVideoAssetView(
+  job: Parameters<typeof createAssetView>[0],
+  video: GenerationVideoView,
+  projectName: string | null,
+): AssetView {
+  return {
+    id: createAssetKey(job.id, 1),
+    generationJobId: job.id,
+    outputIndex: 1,
+    ownerId: job.user_id,
+    projectId: job.project_id,
+    projectName,
+    title: assetTitleFromPrompt(job.prompt),
+    prompt: job.prompt,
+    model: job.model,
+    createdAt: job.created_at,
+    filename: assetFilename(job.prompt, job.id, 1, "video/mp4"),
+    storagePath: video.path,
+    mimeType: "video/mp4",
+    fileSize: video.bytes,
+    width: null,
+    height: null,
+    imageUrl: null,
+    videoUrl: video.url,
+    downloadUrl: video.downloadUrl,
   };
 }

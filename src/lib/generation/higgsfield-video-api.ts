@@ -1,4 +1,10 @@
 import { parseAssetKey } from "../assets";
+import {
+  getHiggsfieldI2vModel,
+  validateHiggsfieldI2vPrompt,
+  validateHiggsfieldI2vSettings,
+  type HiggsfieldI2vModel,
+} from "./providers/higgsfield-i2v-catalog";
 
 type CreateInput = {
   actorId: string;
@@ -7,9 +13,8 @@ type CreateInput = {
   sourceAssetId: string;
   sourceJobId: string;
   sourceOutputIndex: number;
-  duration: 5 | 10;
-  cfgScale: number;
-  negativePrompt: string;
+  modelId: HiggsfieldI2vModel["id"];
+  settings: Record<string, string | number | boolean>;
   idempotencyKey: string;
 };
 
@@ -90,8 +95,9 @@ export function createHiggsfieldVideoHandlers(dependencies: Dependencies) {
 
     let payload: unknown;
     try { payload = await request.json(); } catch { return json({ error: "Request body must be valid JSON." }, 400); }
-    if (!isRecord(payload) || payload.modelId !== "higgsfield-kling-25-pro-i2v") {
-      return json({ error: "Select the supported Kling 2.5 Turbo Pro image-to-video model." }, 400);
+    const model = isRecord(payload) ? getHiggsfieldI2vModel(payload.modelId) : null;
+    if (!isRecord(payload) || !model) {
+      return json({ error: "Select a supported Higgsfield image-to-video model." }, 400);
     }
     if (Object.keys(payload).some((key) => !["modelId", "prompt", "sourceAssetId", "sourceKind", "projectId", "idempotencyKey", "settings"].includes(key))) {
       return json({ error: "Video request contains unsupported fields." }, 400);
@@ -103,20 +109,18 @@ export function createHiggsfieldVideoHandlers(dependencies: Dependencies) {
     const uploadedAsset = sourceKind === "upload" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-1$/i.test(assetId)
       ? { jobId: assetId.slice(0, -2), outputIndex: 1 }
       : null;
-    const settings = isRecord(payload.settings) ? payload.settings : {};
-    if (Object.keys(settings).some((key) => !["duration", "cfg_scale", "negative_prompt"].includes(key))) {
-      return json({ error: "Video settings contain unsupported fields." }, 400);
+    const settings = validateHiggsfieldI2vSettings(model, payload.settings);
+    if (!settings.ok) {
+      return json({ error: settings.field
+        ? `The ${model.name} setting "${settings.field}" is not supported or out of range.`
+        : "Video settings must be an object." }, 400);
     }
-    const duration = settings.duration;
-    const cfgScale = settings.cfg_scale;
-    const negativePrompt = settings.negative_prompt;
     const projectId = payload.projectId === null || payload.projectId === "" ? null : payload.projectId;
     const idempotencyKey = payload.idempotencyKey;
-    if ((sourceKind !== "history" && sourceKind !== "upload") || !(sourceKind === "history" ? asset : uploadedAsset) || prompt.length < 1 || prompt.length > 4000 ||
-      (duration !== 5 && duration !== 10) || typeof cfgScale !== "number" || !Number.isFinite(cfgScale) || cfgScale < 0 || cfgScale > 1 ||
-      Math.round(cfgScale * 100) !== cfgScale * 100 || typeof negativePrompt !== "string" || negativePrompt.length > 2000 ||
+    if ((sourceKind !== "history" && sourceKind !== "upload") || !(sourceKind === "history" ? asset : uploadedAsset) ||
+      !validateHiggsfieldI2vPrompt(model, prompt) ||
       (projectId !== null && !isUuid(projectId)) || !isIdempotencyKey(idempotencyKey)) {
-      return json({ error: "Review the prompt, owned source image, duration, CFG scale, and request key." }, 400);
+      return json({ error: `Review the prompt (${model.promptMinLength}-${model.promptMaxLength} characters), owned source image, and request key.` }, 400);
     }
 
     try {
@@ -127,12 +131,11 @@ export function createHiggsfieldVideoHandlers(dependencies: Dependencies) {
         sourceAssetId: assetId,
         sourceJobId: (sourceKind === "history" ? asset : uploadedAsset)!.jobId,
         sourceOutputIndex: (sourceKind === "history" ? asset : uploadedAsset)!.outputIndex,
-        duration,
-        cfgScale,
-        negativePrompt,
+        modelId: model.id,
+        settings: settings.settings,
         idempotencyKey,
       });
-      if (job.user_id !== actorId || job.provider !== "higgsfield" || job.model !== payload.modelId) {
+      if (job.user_id !== actorId || job.provider !== "higgsfield" || job.model !== model.id) {
         return json({ error: "The created video job could not be verified." }, 403);
       }
       try { await dependencies.run(job.id); } catch { /* The persisted job remains available for a later owner poll. */ }

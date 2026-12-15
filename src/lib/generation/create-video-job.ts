@@ -3,38 +3,29 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Database, GenerationJobRow, Json } from "../supabase/database.types";
+import type { HiggsfieldI2vModel } from "./providers/higgsfield-i2v-catalog";
 
 export async function createVideoGenerationJob(options: {
   userClient: SupabaseClient<Database>;
   actorId: string;
   projectId: string | null;
-  model: "mock-video-standard" | "mock-video-studio" | "higgsfield-kling-25-pro-i2v";
+  model: "mock-video-standard" | "mock-video-studio" | HiggsfieldI2vModel["id"];
   prompt: string;
   sourceAssetId: string;
   sourceJobId: string;
   sourceOutputIndex: number;
-  settings: {
-    duration: "5s" | "8s" | "10s" | "12s" | 5 | 10;
-    aspectRatio?: "16:9" | "9:16" | "1:1";
-    resolution?: "720p" | "1080p";
-    cfg_scale?: number;
-    negative_prompt?: string;
-    motionOption?: string;
-  };
+  // Already validated by the caller (the model catalog for Higgsfield jobs).
+  settings: Readonly<Record<string, string | number | boolean>>;
   idempotencyKey: string;
 }): Promise<GenerationJobRow> {
   if (
     options.sourceAssetId !== `${options.sourceJobId}-${options.sourceOutputIndex}` ||
     !Number.isInteger(options.sourceOutputIndex) || options.sourceOutputIndex < 1 || options.sourceOutputIndex > 4
   ) throw new Error("The selected source asset is invalid.");
+  if (Object.hasOwn(options.settings, "sourceAsset")) throw new Error("Video settings cannot override the source asset.");
   const p_settings: Json = {
     sourceAsset: { jobId: options.sourceJobId, outputIndex: options.sourceOutputIndex },
-    duration: options.settings.duration,
-    ...(options.settings.aspectRatio ? { aspectRatio: options.settings.aspectRatio } : {}),
-    ...(options.settings.resolution ? { resolution: options.settings.resolution } : {}),
-    ...(options.settings.cfg_scale !== undefined ? { cfg_scale: options.settings.cfg_scale } : {}),
-    ...(options.settings.negative_prompt !== undefined ? { negative_prompt: options.settings.negative_prompt } : {}),
-    ...(options.settings.motionOption ? { motionOption: options.settings.motionOption } : {}),
+    ...options.settings,
   };
   const { data, error } = await options.userClient.rpc("create_video_generation_job", {
     p_project_id: options.projectId,

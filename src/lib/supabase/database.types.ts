@@ -328,7 +328,7 @@ export type Database = {
       create_video_generation_job: {
         Args: {
           p_project_id: string | null;
-          p_model: "mock-video-standard" | "mock-video-studio" | "higgsfield-kling-25-pro-i2v";
+          p_model: string;
           p_prompt: string;
           p_settings: Json;
           p_idempotency_key: string;

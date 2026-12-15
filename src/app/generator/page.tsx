@@ -2,6 +2,7 @@ import { requireActiveProfile } from "@/lib/auth";
 import { isDevelopmentPreview } from "@/lib/development-preview";
 import { getActivatedProviders } from "@/lib/generation/provider-activation";
 import { geminiImageProvider } from "@/lib/generation/providers/gemini";
+import { isHiggsfieldVideoReady } from "@/lib/generation/higgsfield-video-route";
 import {
   PREVIEW_GENERATION_HISTORY,
   PREVIEW_PROMPTS,
@@ -88,6 +89,8 @@ export default async function GeneratorPage({
     supabase
       .from("generation_jobs")
       .select("*")
+      // Image history only; finished videos are listed in the Asset Library.
+      .neq("provider", "higgsfield")
       .order("created_at", { ascending: false })
       .limit(8),
   ]);
@@ -150,6 +153,7 @@ export default async function GeneratorPage({
         getActivatedProviders().includes("google_gemini") &&
         geminiImageProvider.isConfigured()
       }
+      liveVideoGeneration={isHiggsfieldVideoReady()}
     />
   );
 }

@@ -52,7 +52,7 @@ export default async function QueuePage({ searchParams }: QueuePageProps) {
   if (await isDevelopmentPreview()) {
     return (
       <main id="main" className={pageMainClass}>
-        <QueueHeader view={view} status={status} />
+        <QueueHeader view={view} status={status} showRefresh={false} />
         <EmptyState
           className="min-h-56 rounded-md border border-border-subtle bg-surface"
           title="Queue is not available in Development Preview"
@@ -173,9 +173,11 @@ export default async function QueuePage({ searchParams }: QueuePageProps) {
 function QueueHeader({
   view,
   status,
+  showRefresh = true,
 }: {
   view: QueueView;
   status: GenerationJobStatus | null;
+  showRefresh?: boolean;
 }) {
   return (
     <PageHeader
@@ -187,9 +189,11 @@ function QueueHeader({
           : "Every generation job, newest first."
       }
       actions={
-        <Link className={secondaryLinkClass} href={viewHref(view, status)}>
-          Refresh
-        </Link>
+        showRefresh ? (
+          <Link className={secondaryLinkClass} href={viewHref(view, status)}>
+            Refresh
+          </Link>
+        ) : undefined
       }
     />
   );

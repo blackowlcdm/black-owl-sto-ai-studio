@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -41,7 +41,21 @@ export function HiggsfieldVideoSettings({
   disabled,
   onModelChange,
   onValuesChange,
+  hasSource,
+  resolveSourceAssetId,
+  resolveEndAssetId,
+  endFrameKey,
+  endFrameSlot,
 }: {
+  hasSource: boolean;
+  /** Returns the owned source asset id, uploading a local file first if needed. */
+  resolveSourceAssetId: () => Promise<string>;
+  /** Returns the owned end frame asset id, or null when no end frame is chosen. */
+  resolveEndAssetId: () => Promise<string | null>;
+  /** Changes whenever the chosen end frame changes, to reset a stale estimate. */
+  endFrameKey: string;
+  /** End frame picker, shown only for models that support one. */
+  endFrameSlot: ReactNode;
   modelId: HiggsfieldI2vModelId;
   values: HiggsfieldFormValues;
   disabled: boolean;
@@ -49,7 +63,14 @@ export function HiggsfieldVideoSettings({
   onValuesChange: (values: HiggsfieldFormValues) => void;
 }) {
   const model = getHiggsfieldI2vModel(modelId) ?? defaultHiggsfieldModel;
-  const [estimate, setEstimate] = useState<Estimate>({ state: "idle" });
+  const [estimateState, setEstimateState] = useState<{ endFrameKey: string; value: Estimate }>(
+    { endFrameKey, value: { state: "idle" } },
+  );
+  // An estimate made for a different end frame is stale and not shown.
+  const estimate: Estimate = estimateState.endFrameKey === endFrameKey ? estimateState.value : { state: "idle" };
+  function setEstimate(value: Estimate) {
+    setEstimateState({ endFrameKey, value });
+  }
 
   function updateValue(name: string, value: string) {
     setEstimate({ state: "idle" });
@@ -64,10 +85,17 @@ export function HiggsfieldVideoSettings({
     }
     setEstimate({ state: "loading" });
     try {
+      const sourceAssetId = await resolveSourceAssetId();
+      const endAssetId = await resolveEndAssetId();
       const response = await fetch("/api/video-jobs/estimate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ modelId: model.id, settings: settings.settings }),
+        body: JSON.stringify({
+          modelId: model.id,
+          sourceAssetId,
+          ...(endAssetId ? { endAssetId } : {}),
+          settings: settings.settings,
+        }),
       });
       const payload = await response.json() as { usd?: string; error?: string };
       if (!response.ok || typeof payload.usd !== "string") {
@@ -160,10 +188,19 @@ export function HiggsfieldVideoSettings({
             );
           })}
         </div>
+        {!("resolution" in model.fields) ? (
+          <p className="pt-2 text-caption text-muted">
+            {"mode" in model.fields
+              ? "Resolution follows the quality mode above."
+              : `${model.name} has no separate resolution setting; output quality is set by the model variant (for example Standard, Pro, or 4K). Choose another variant or model for a different resolution.`}
+          </p>
+        ) : null}
       </details>
 
+      {endFrameSlot}
+
       <div className="flex flex-wrap items-center gap-3 border-t border-border-subtle pt-2">
-        <Button disabled={disabled || estimate.state === "loading"} isLoading={estimate.state === "loading"} onClick={requestEstimate} size="sm" type="button" variant="secondary">
+        <Button disabled={disabled || !hasSource || estimate.state === "loading"} isLoading={estimate.state === "loading"} onClick={requestEstimate} size="sm" type="button" variant="secondary">
           Estimate cost
         </Button>
         <p className="text-caption text-muted" role="status">
@@ -173,7 +210,9 @@ export function HiggsfieldVideoSettings({
               ? estimate.message
               : estimate.state === "loading"
                 ? "Asking Higgsfield for an estimate..."
-                : "Each successful video is charged to the Higgsfield account balance."}
+                : hasSource
+                  ? "Each successful video is charged to the Higgsfield account balance."
+                  : "Select a source image to estimate the cost."}
         </p>
       </div>
     </div>

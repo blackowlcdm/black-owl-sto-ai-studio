@@ -27,6 +27,8 @@ export type VideoJob = {
   cancelUnavailableAt?: number | null;
   nextPollAt: number | null;
   sourceAsset: { jobId: string; outputIndex: number };
+  // Optional end (last) frame for models that support first-to-last-frame video.
+  endAsset?: { jobId: string; outputIndex: number } | null;
   output: PersistedVideoOutput | null;
   failure: { code: string; message: string } | null;
 };
@@ -57,13 +59,14 @@ export type VideoProviderTask = {
 };
 
 export interface VideoProvider {
-  prepareSubmission?(input: { job: VideoJob; sourceUrl: string; idempotencyKey: string }): {
+  prepareSubmission?(input: { job: VideoJob; sourceUrl: string; endFrameUrl?: string | null; idempotencyKey: string }): {
     requestUrl: string;
     requestBody: string;
   };
   submit(input: {
     job: VideoJob;
     sourceUrl: string;
+    endFrameUrl?: string | null;
     idempotencyKey: string;
     requestUrl?: string;
     requestBody?: string;
@@ -76,6 +79,7 @@ export interface VideoProvider {
 export interface VideoJobStore {
   claim(workerId: string, leaseMs: number, jobId?: string, lane?: "all" | "submit" | "poll"): Promise<VideoJob | null>;
   getSourceUrl(job: VideoJob, ttlSeconds: number): Promise<string>;
+  getEndFrameUrl?(job: VideoJob, ttlSeconds: number): Promise<string>;
   recordSubmission(job: VideoJob, leaseToken: string, task: VideoProviderTask): Promise<VideoJob>;
   getSubmissionPayload?(job: VideoJob): Promise<StoredVideoSubmission | null>;
   storeSubmissionPayload?(job: VideoJob, leaseToken: string, request: Omit<StoredVideoSubmission, "sourceUrlExpiresAt"> & { sourceUrlExpiresAt: number }): Promise<StoredVideoSubmission>;
@@ -134,17 +138,28 @@ function jitteredDelay(baseMs: number, random: () => number, retryAfterMs: numbe
   return Math.min(3_600_000, Math.max(jitter, retryAfterMs ?? 0));
 }
 
-function sourceUrlFromStoredRequest(requestBody: string) {
+function sourceUrlsFromStoredRequest(requestBody: string) {
   try {
     const value: unknown = JSON.parse(requestBody);
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    // Image-to-video endpoints name the source image either image_url or first_frame_url.
+    // Image-to-video endpoints name the source image either image_url or
+    // first_frame_url, and an optional end frame last_frame_url,
+    // last_image_url, or end_image_url.
     const record = value as Record<string, unknown>;
     const sourceUrl = record.image_url ?? record.first_frame_url;
-    return typeof sourceUrl === "string" ? sourceUrl : null;
+    const endFrameUrl = record.last_frame_url ?? record.last_image_url ?? record.end_image_url ?? null;
+    if (typeof sourceUrl !== "string" || (endFrameUrl !== null && typeof endFrameUrl !== "string")) return null;
+    return { sourceUrl, endFrameUrl };
   } catch {
     return null;
   }
+}
+
+function sourcesFromStoredRequest(job: VideoJob, requestBody: string) {
+  const urls = sourceUrlsFromStoredRequest(requestBody);
+  // A stored request must carry an end frame exactly when the job has one.
+  if (!urls || Boolean(job.endAsset) !== Boolean(urls.endFrameUrl)) return null;
+  return urls;
 }
 
 export function validateProviderOutputUrl(value: string, allowedHosts: readonly string[]) {
@@ -327,36 +342,45 @@ export async function processClaimedVideoJob(options: {
 
     if (job.state === "queued" || (job.state === "processing" && !job.providerRequestId)) {
       let sourceUrl: string;
+      let endFrameUrl: string | null = null;
       let exactRequest: StoredVideoSubmission | null = null;
+      const signEndFrame = async () => {
+        if (!job.endAsset) return null;
+        if (!store.getEndFrameUrl) throw new Error("This video job store cannot sign end frames.");
+        return store.getEndFrameUrl(job, VIDEO_SOURCE_URL_TTL_SECONDS);
+      };
       if (provider.prepareSubmission && store.getSubmissionPayload && store.storeSubmissionPayload) {
         exactRequest = await store.getSubmissionPayload(job);
-        if (exactRequest) {
-          if (exactRequest.sourceUrlExpiresAt <= now()) {
-            await store.fail(job, leaseToken, "provider_submission_outcome_unknown");
-            return "failed";
-          }
-          sourceUrl = sourceUrlFromStoredRequest(exactRequest.requestBody) ?? "";
-        } else {
+        if (exactRequest && exactRequest.sourceUrlExpiresAt <= now()) {
+          await store.fail(job, leaseToken, "provider_submission_outcome_unknown");
+          return "failed";
+        }
+        if (!exactRequest) {
           sourceUrl = await store.getSourceUrl(job, VIDEO_SOURCE_URL_TTL_SECONDS);
-          const prepared = provider.prepareSubmission({ job, sourceUrl, idempotencyKey: job.idempotencyKey });
+          endFrameUrl = await signEndFrame();
+          const prepared = provider.prepareSubmission({ job, sourceUrl, endFrameUrl, idempotencyKey: job.idempotencyKey });
           exactRequest = await store.storeSubmissionPayload(job, leaseToken, {
             ...prepared,
             sourceUrlExpiresAt: now() + VIDEO_SOURCE_URL_TTL_SECONDS * 1000,
           });
-          sourceUrl = sourceUrlFromStoredRequest(exactRequest.requestBody) ?? "";
         }
-        if (!sourceUrl) {
+        const stored = sourcesFromStoredRequest(job, exactRequest.requestBody);
+        if (!stored) {
           await store.fail(job, leaseToken, "provider_submission_outcome_unknown");
           return "failed";
         }
+        sourceUrl = stored.sourceUrl;
+        endFrameUrl = stored.endFrameUrl;
       } else {
         sourceUrl = await store.getSourceUrl(job, VIDEO_SOURCE_URL_TTL_SECONDS);
+        endFrameUrl = await signEndFrame();
       }
       let task: VideoProviderTask;
       try {
         task = await provider.submit({
           job,
           sourceUrl,
+          endFrameUrl,
           idempotencyKey: job.idempotencyKey,
           ...(exactRequest ? { requestUrl: exactRequest.requestUrl, requestBody: exactRequest.requestBody } : {}),
           signal,

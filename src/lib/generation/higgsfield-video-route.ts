@@ -7,7 +7,10 @@ import { createHiggsfieldVideoHandlers, type VideoJobSnapshot } from "@/lib/gene
 import { parseVideoOutputHosts } from "@/lib/generation/video-output-hosts";
 import { runHiggsfieldVideoJob } from "@/lib/generation/higgsfield-video-worker";
 import { resolveHiggsfieldCredentialConfig, resolveHiggsfieldWebhookConfiguration } from "@/lib/generation/providers/higgsfield-config";
+import { signOwnedVideoSource } from "@/lib/generation/supabase-video-job-store";
+import { getSupabaseConfig } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
 import type { GenerationJobRow } from "@/lib/supabase/database.types";
 
 function snapshot(row: GenerationJobRow): VideoJobSnapshot {
@@ -49,6 +52,17 @@ export const estimateVideoCost = createHiggsfieldEstimateHandler({
     const config = resolveHiggsfieldCredentialConfig(process.env);
     return config.ok ? config.value.credentials : null;
   },
+  async signSource(actorId, assetId) {
+    const storageHost = new URL(getSupabaseConfig().url).hostname.toLowerCase();
+    // Ownership is checked inside signOwnedVideoSource before anything is signed.
+    return signOwnedVideoSource({
+      service: createServiceClient(),
+      actorId,
+      assetId,
+      ttlSeconds: 120,
+      allowedStorageHosts: [storageHost],
+    });
+  },
 });
 
 export const videoJobHandlers = createHiggsfieldVideoHandlers({
@@ -65,6 +79,7 @@ export const videoJobHandlers = createHiggsfieldVideoHandlers({
       sourceAssetId: input.sourceAssetId,
       sourceJobId: input.sourceJobId,
       sourceOutputIndex: input.sourceOutputIndex,
+      endAsset: input.endAsset,
       settings: input.settings,
       idempotencyKey: input.idempotencyKey,
     });

@@ -4,7 +4,7 @@ This guide covers an isolated staging deployment. It does not authorize producti
 
 ## Compatibility and runtime limits
 
-The app is a Next.js 16 App Router project and is compatible with Vercel's Next.js integration. There is no `vercel.json` or other Vercel deployment manifest; Vercel can auto-detect the framework. The app requires Node.js `>=20.9.0`; select Node.js `22.x` for builds and functions.
+The app is a Next.js 16 App Router project and is compatible with Vercel's Next.js integration. Vercel auto-detects the framework. The only deployment manifest is `vercel.json`, which pins functions to the `syd1` (Sydney) region so they run next to the Supabase staging project (ap-southeast-2). Before this, functions ran in `iad1` (Washington), and every Supabase round trip crossed the Pacific, which made login and page navigation slow. If the production Supabase project is in another region, change `regions` to the closest Vercel region. The app requires Node.js `>=20.9.0`; select Node.js `22.x` for builds and functions.
 
 API handlers use the Node.js runtime where explicitly set; Vercel uses Node.js by default for Next.js route handlers. The handlers use Supabase/Auth/Storage and `node:crypto`; none are Edge-runtime handlers. No application flow depends on a durable local filesystem or a process that remains alive between requests. Durable generation jobs and media use Supabase. The in-memory mock video store is Development Preview-only and is disabled in Vercel's production runtime.
 

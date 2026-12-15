@@ -13,6 +13,7 @@ type CreateInput = {
   sourceAssetId: string;
   sourceJobId: string;
   sourceOutputIndex: number;
+  endAsset: { jobId: string; outputIndex: number } | null;
   modelId: HiggsfieldI2vModel["id"];
   settings: Record<string, string | number | boolean>;
   idempotencyKey: string;
@@ -99,7 +100,7 @@ export function createHiggsfieldVideoHandlers(dependencies: Dependencies) {
     if (!isRecord(payload) || !model) {
       return json({ error: "Select a supported Higgsfield image-to-video model." }, 400);
     }
-    if (Object.keys(payload).some((key) => !["modelId", "prompt", "sourceAssetId", "sourceKind", "projectId", "idempotencyKey", "settings"].includes(key))) {
+    if (Object.keys(payload).some((key) => !["modelId", "prompt", "sourceAssetId", "sourceKind", "endAssetId", "projectId", "idempotencyKey", "settings"].includes(key))) {
       return json({ error: "Video request contains unsupported fields." }, 400);
     }
     const prompt = typeof payload.prompt === "string" ? payload.prompt.trim() : "";
@@ -109,6 +110,12 @@ export function createHiggsfieldVideoHandlers(dependencies: Dependencies) {
     const uploadedAsset = sourceKind === "upload" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-1$/i.test(assetId)
       ? { jobId: assetId.slice(0, -2), outputIndex: 1 }
       : null;
+    let endAsset: { jobId: string; outputIndex: number } | null = null;
+    if (payload.endAssetId !== undefined && payload.endAssetId !== null && payload.endAssetId !== "") {
+      if (!model.endFrameField) return json({ error: `${model.name} does not support an end frame.` }, 400);
+      endAsset = typeof payload.endAssetId === "string" ? parseAssetKey(payload.endAssetId) : null;
+      if (!endAsset) return json({ error: "Select an owned end frame image." }, 400);
+    }
     const settings = validateHiggsfieldI2vSettings(model, payload.settings);
     if (!settings.ok) {
       return json({ error: settings.field
@@ -131,6 +138,7 @@ export function createHiggsfieldVideoHandlers(dependencies: Dependencies) {
         sourceAssetId: assetId,
         sourceJobId: (sourceKind === "history" ? asset : uploadedAsset)!.jobId,
         sourceOutputIndex: (sourceKind === "history" ? asset : uploadedAsset)!.outputIndex,
+        endAsset,
         modelId: model.id,
         settings: settings.settings,
         idempotencyKey,

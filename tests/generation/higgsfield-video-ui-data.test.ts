@@ -85,33 +85,49 @@ test("estimate handler sends catalog settings to the model's estimate path and r
   const handler = createHiggsfieldEstimateHandler({
     async authenticate() { return ownerId; },
     credentials() { return "key-id:key-secret"; },
+    async signSource(actorId, assetId) {
+      return actorId === ownerId && assetId === `${jobId}-1` ? "https://storage.example.test/signed/source.png" : null;
+    },
     async fetcher(input, init) {
       calls.push({ url: String(input), body: String(init?.body), auth: new Headers(init?.headers).get("Authorization") });
       return Response.json({ usd: "0.42" });
     },
   });
-  const response = await handler(estimateRequest({ modelId: "higgsfield-seedance-25-i2v", settings: { duration: 8 } }));
+  const response = await handler(estimateRequest({
+    modelId: "higgsfield-seedance-25-i2v", sourceAssetId: `${jobId}-1`, settings: { duration: 8 },
+  }));
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { modelId: "higgsfield-seedance-25-i2v", usd: "0.42" });
   assert.equal(calls[0].url, "https://api.higgsfield.ai/estimate/bytedance/seedance-2.5/image-to-video");
   assert.equal(calls[0].auth, "Key key-id:key-secret");
-  assert.equal(JSON.parse(calls[0].body).duration, 8);
+  const sent = JSON.parse(calls[0].body);
+  assert.equal(sent.duration, 8);
+  assert.equal(sent.image_url, "https://storage.example.test/signed/source.png");
+  assert.equal(typeof sent.prompt, "string");
+  const firstFrame = await handler(estimateRequest({
+    modelId: "higgsfield-kling-o3-first-frame", sourceAssetId: `${jobId}-1`, settings: {},
+  }));
+  assert.equal(firstFrame.status, 200);
+  assert.equal(JSON.parse(calls[1].body).first_frame_url, "https://storage.example.test/signed/source.png");
 });
 
 test("estimate handler fails closed without leaking provider details", async () => {
   let calls = 0;
-  const make = (options: { user?: string | null; credentials?: string | null; reply?: Response }) =>
+  const make = (options: { user?: string | null; credentials?: string | null; reply?: Response; owned?: boolean }) =>
     createHiggsfieldEstimateHandler({
       async authenticate() { return options.user === undefined ? ownerId : options.user; },
       credentials() { return options.credentials === undefined ? "k:s" : options.credentials; },
+      async signSource() { return options.owned === false ? null : "https://storage.example.test/signed/source.png"; },
       async fetcher() { calls += 1; return options.reply ?? Response.json({ usd: "1" }); },
     });
-  const body = { modelId: "higgsfield-wan-30-i2v", settings: {} };
+  const body = { modelId: "higgsfield-wan-30-i2v", sourceAssetId: `${jobId}-1`, settings: {} };
   assert.equal((await make({})(estimateRequest(body, "https://evil.test"))).status, 403);
   assert.equal((await make({ user: null })(estimateRequest(body))).status, 401);
   assert.equal((await make({ credentials: null })(estimateRequest(body))).status, 503);
   assert.equal((await make({})(estimateRequest({ modelId: "unknown", settings: {} }))).status, 400);
   assert.equal((await make({})(estimateRequest({ ...body, settings: { duration: 99 } }))).status, 400);
+  assert.equal((await make({})(estimateRequest({ ...body, sourceAssetId: "" }))).status, 400);
+  assert.equal((await make({ owned: false })(estimateRequest(body))).status, 404);
   assert.equal(calls, 0);
   const providerError = await make({ reply: Response.json({ detail: "secret account detail" }, { status: 422 }) })(estimateRequest(body));
   assert.equal(providerError.status, 502);

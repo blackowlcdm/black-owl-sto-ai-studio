@@ -56,8 +56,8 @@ export class DashboardLoadError extends Error {
 
 /**
  * Loads dashboard figures through the signed-in user's session so row-level
- * security applies. Operators are additionally scoped to their own records,
- * matching the Projects and Generator pages.
+ * security applies. Operators are additionally scoped to their own jobs;
+ * projects are shared across the workspace.
  */
 export async function loadDashboardData(
   supabase: SupabaseServerClient,
@@ -74,13 +74,12 @@ export async function loadDashboardData(
     return query;
   };
 
-  let projectsQuery = supabase
+  const projectsQuery = supabase
     .from("projects")
     .select("id, name, status, updated_at")
     .eq("status", "active")
     .order("updated_at", { ascending: false })
     .limit(5);
-  if (isOperator) projectsQuery = projectsQuery.eq("owner_id", viewer.userId);
 
   let jobsQuery = supabase
     .from("generation_jobs")

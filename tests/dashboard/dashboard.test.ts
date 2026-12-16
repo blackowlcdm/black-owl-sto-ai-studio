@@ -89,15 +89,15 @@ test("dashboard figures come from real job counts and resolve project names", as
   assert.equal(data.recentJobs[1].projectName, null);
 });
 
-test("operators are scoped to their own jobs and projects; admins are not", async () => {
+test("operators are scoped to their own jobs but see every project; admins are not scoped", async () => {
   const operator = createFakeClient(happyPath);
   await loadDashboardData(operator.client, { userId: "u-op", role: "operator" });
   for (const query of operator.queries) {
     if (query.table === "generation_jobs") {
       assert.ok(query.filters.some(([op, col, v]) => op === "eq" && col === "user_id" && v === "u-op"));
     }
-    if (query.table === "projects" && !query.filters.some(([op]) => op === "in")) {
-      assert.ok(query.filters.some(([op, col, v]) => op === "eq" && col === "owner_id" && v === "u-op"));
+    if (query.table === "projects") {
+      assert.ok(query.filters.every(([, column]) => column !== "owner_id"));
     }
   }
 

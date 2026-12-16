@@ -362,6 +362,30 @@ export type Database = {
           total_count: number;
         }[];
       };
+      list_project_results: {
+        Args: {
+          p_project_id: string;
+          p_limit?: number;
+          p_offset?: number;
+        };
+        Returns: {
+          id: string;
+          user_id: string;
+          owner_name: string | null;
+          project_id: string | null;
+          provider: string;
+          model: string;
+          prompt: string;
+          negative_prompt: string | null;
+          settings: Record<string, unknown>;
+          status: GenerationJobStatus;
+          error_message: string | null;
+          result_metadata: Record<string, unknown>;
+          created_at: string;
+          completed_at: string | null;
+          total_count: number;
+        }[];
+      };
       list_review_video_filters: {
         Args: Record<string, never>;
         Returns: { kind: "owner" | "project" | "model"; value: string; label: string | null }[];

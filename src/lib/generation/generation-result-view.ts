@@ -39,12 +39,29 @@ export type GenerationVideoView = StoredGenerationVideo & {
   downloadUrl: string | null;
 };
 
+/** The job columns a result view reads. */
+export type ViewableGenerationJob = Pick<
+  GenerationJobRow,
+  | "id"
+  | "user_id"
+  | "project_id"
+  | "prompt"
+  | "negative_prompt"
+  | "model"
+  | "settings"
+  | "status"
+  | "error_message"
+  | "created_at"
+  | "completed_at"
+  | "result_metadata"
+>;
+
 export type GenerationVideoLinkFactory = (
   video: StoredGenerationVideo,
 ) => Promise<{ url: string; downloadUrl: string | null }>;
 
 // Only the exact private path the video worker writes is accepted.
-function readStoredVideo(value: unknown, job: GenerationJobRow): StoredGenerationVideo | null {
+function readStoredVideo(value: unknown, job: ViewableGenerationJob): StoredGenerationVideo | null {
   if (!value || typeof value !== "object" || Array.isArray(value) || !("video" in value)) return null;
   const video = value.video;
   if (!video || typeof video !== "object" || Array.isArray(video)) return null;
@@ -70,7 +87,7 @@ export type GenerationImageLinkFactory = (
   index: number,
 ) => Promise<{ url: string; downloadUrl: string | null }>;
 
-function readStoredImages(value: unknown, job: GenerationJobRow): StoredGenerationImage[] {
+function readStoredImages(value: unknown, job: ViewableGenerationJob): StoredGenerationImage[] {
   if (!value || typeof value !== "object" || Array.isArray(value) || !("images" in value)) return [];
   const images = value.images;
   if (!Array.isArray(images) || images.length > 4) return [];
@@ -100,7 +117,7 @@ function readStoredImages(value: unknown, job: GenerationJobRow): StoredGenerati
 }
 
 export async function buildGenerationJobView(
-  job: GenerationJobRow,
+  job: ViewableGenerationJob,
   createLinks: GenerationImageLinkFactory,
   createVideoLinks?: GenerationVideoLinkFactory,
 ): Promise<GenerationJobView> {
@@ -131,7 +148,7 @@ export async function buildGenerationJobView(
 }
 
 async function videoView(
-  job: GenerationJobRow,
+  job: ViewableGenerationJob,
   createVideoLinks: GenerationVideoLinkFactory | undefined,
 ): Promise<GenerationVideoView | null> {
   const video = job.status === "completed" ? readStoredVideo(job.result_metadata, job) : null;

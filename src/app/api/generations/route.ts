@@ -16,14 +16,13 @@ export const POST = createGenerationApiHandler<SupabaseServerClient>({
   isDevelopmentPreview,
   createClient,
   getAuthState,
-  async findAccessibleProject(supabase, projectId, ownerId) {
-    let query = supabase
+  async findAccessibleProject(supabase, projectId) {
+    const { data, error } = await supabase
       .from("projects")
       .select("id")
       .eq("id", projectId)
-      .eq("status", "active");
-    if (ownerId) query = query.eq("owner_id", ownerId);
-    const { data, error } = await query.maybeSingle();
+      .eq("status", "active")
+      .maybeSingle();
     if (error) throw error;
     return data ? "allowed" : "denied";
   },

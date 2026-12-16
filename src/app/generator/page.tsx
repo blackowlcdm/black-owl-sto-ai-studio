@@ -9,6 +9,7 @@ import {
   PREVIEW_PROJECTS,
 } from "@/lib/development-preview-data";
 import { toGenerationJobView } from "@/lib/generation/results";
+import { loadOwnVideoJobs } from "@/lib/generator-video-jobs";
 import { isUuid } from "@/lib/prompts";
 import { loadReviewPrompt } from "@/lib/review-studio";
 import { createClient } from "@/lib/supabase/server";
@@ -87,7 +88,7 @@ export default async function GeneratorPage({
     projectsQuery = projectsQuery.eq("owner_id", profile.userId);
   }
 
-  const [projectsResult, jobsResult] = await Promise.all([
+  const [projectsResult, jobsResult, videoJobs] = await Promise.all([
     projectsQuery,
     supabase
       .from("generation_jobs")
@@ -96,6 +97,7 @@ export default async function GeneratorPage({
       .neq("provider", "higgsfield")
       .order("created_at", { ascending: false })
       .limit(8),
+    loadOwnVideoJobs(supabase, profile.userId),
   ]);
 
   const projects = projectsResult.data ?? [];
@@ -162,6 +164,8 @@ export default async function GeneratorPage({
         geminiImageProvider.isConfigured()
       }
       liveVideoGeneration={isHiggsfieldVideoReady()}
+      initialVideoJobs={videoJobs.jobs}
+      videoJobsError={videoJobs.error}
       initialMotionPrompt={videoPrompt?.prompt ?? ""}
       initialHiggsfieldModelId={videoPrompt?.modelId ?? null}
     />

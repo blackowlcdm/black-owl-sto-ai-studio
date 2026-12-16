@@ -54,7 +54,16 @@ type RegenerateState =
  * Re-generates one of the viewer's own videos with the same prompt, source
  * image, end frame, settings, and project, after showing the estimate.
  */
-export function RegenerateButton({ jobId }: { jobId: string }) {
+export type StartedVideoJob = { id: string; status: string; createdAt: string; error: string | null; retryAllowed?: boolean };
+
+export function RegenerateButton({
+  jobId,
+  onStarted,
+}: {
+  jobId: string;
+  /** When set, the new job is handed over and the button resets instead of linking to Queue. */
+  onStarted?: (job: StartedVideoJob) => void;
+}) {
   const [state, setState] = useState<RegenerateState>({ phase: "idle" });
   const endpoint = `/api/video-jobs/${encodeURIComponent(jobId)}/regenerate`;
 
@@ -65,7 +74,7 @@ export function RegenerateButton({ jobId }: { jobId: string }) {
       body: JSON.stringify(body),
     });
     const payload = await response.json().catch(() => null) as
-      { usd?: string; modelName?: string; error?: string } | null;
+      { usd?: string; modelName?: string; error?: string; job?: StartedVideoJob } | null;
     return { response, payload };
   }
 
@@ -94,6 +103,11 @@ export function RegenerateButton({ jobId }: { jobId: string }) {
       const { response, payload } = await post({ mode: "create", idempotencyKey: crypto.randomUUID() });
       if (!response.ok) {
         setState({ phase: "error", message: payload?.error ?? "The re-generation could not be started." });
+        return;
+      }
+      if (onStarted && payload?.job) {
+        onStarted(payload.job);
+        setState({ phase: "idle" });
         return;
       }
       setState({ phase: "started" });

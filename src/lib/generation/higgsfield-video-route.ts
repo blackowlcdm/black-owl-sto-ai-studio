@@ -8,7 +8,7 @@ import {
   type HiggsfieldEstimatorDependencies,
 } from "@/lib/generation/higgsfield-estimate-api";
 import { getHiggsfieldI2vModel } from "@/lib/generation/providers/higgsfield-i2v-catalog";
-import { createHiggsfieldVideoHandlers, type VideoJobSnapshot } from "@/lib/generation/higgsfield-video-api";
+import { ACTIVE_VIDEO_JOB_WINDOW_MS, createHiggsfieldVideoHandlers, type VideoJobSnapshot } from "@/lib/generation/higgsfield-video-api";
 import { parseVideoOutputHosts } from "@/lib/generation/video-output-hosts";
 import { runHiggsfieldVideoJob } from "@/lib/generation/higgsfield-video-worker";
 import { resolveHiggsfieldCredentialConfig, resolveHiggsfieldWebhookConfiguration } from "@/lib/generation/providers/higgsfield-config";
@@ -109,6 +109,15 @@ export const videoJobHandlers = createHiggsfieldVideoHandlers({
     return data;
   },
   async run(jobId) { await runHiggsfieldVideoJob(jobId); },
+  async countActive(actorId) {
+    const client = await createClient();
+    const since = new Date(Date.now() - ACTIVE_VIDEO_JOB_WINDOW_MS).toISOString();
+    const { count, error } = await client.from("generation_jobs").select("id", { count: "exact", head: true })
+      .eq("user_id", actorId).eq("provider", "higgsfield")
+      .in("status", ["queued", "processing", "submitted"]).gte("created_at", since);
+    if (error) throw new Error("Active video job count failed.");
+    return count ?? 0;
+  },
   async recordContext(job, input) {
     const model = getHiggsfieldI2vModel(input.modelId);
     const estimate = model

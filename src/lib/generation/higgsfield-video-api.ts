@@ -1,3 +1,4 @@
+import { MAX_ACTIVE_VIDEO_JOBS } from "./higgsfield-video-limits";
 import { parseAssetKey } from "../assets";
 import type { HiggsfieldEstimateInput, HiggsfieldEstimateOutcome } from "./higgsfield-estimate-api";
 import {
@@ -45,8 +46,12 @@ export type VideoJobSnapshot = {
   cancel_unavailable_at?: string | null;
 };
 
+export { ACTIVE_VIDEO_JOB_WINDOW_MS, MAX_ACTIVE_VIDEO_JOBS } from "./higgsfield-video-limits";
+
 type Dependencies = {
   authenticate(request: Request): Promise<string | null>;
+  /** Counts the actor's in-progress Higgsfield jobs created within the active window. */
+  countActive?(actorId: string): Promise<number>;
   ready(): boolean;
   create(input: CreateInput): Promise<VideoJobSnapshot>;
   get(actorId: string, jobId: string): Promise<VideoJobSnapshot | null>;
@@ -193,6 +198,17 @@ export function createHiggsfieldVideoHandlers(dependencies: Dependencies) {
   }
 
   async function createAndRun(input: CreateInput) {
+    if (dependencies.countActive) {
+      let active: number;
+      try {
+        active = await dependencies.countActive(input.actorId);
+      } catch {
+        return json({ error: "Videos in progress could not be counted. Nothing was submitted; try again." }, 503);
+      }
+      if (active >= MAX_ACTIVE_VIDEO_JOBS) {
+        return json({ error: `You already have ${MAX_ACTIVE_VIDEO_JOBS} videos in progress. Wait for one to finish, then generate again.` }, 429);
+      }
+    }
     try {
       const job = await dependencies.create(input);
       if (job.user_id !== input.actorId || job.provider !== "higgsfield" || job.model !== input.modelId) {

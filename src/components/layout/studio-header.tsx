@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import Image from "next/image";
 import Link from "next/link";
 
 import { site } from "@/lib/site";
@@ -76,11 +77,18 @@ export function StudioHeader({
         variant="ghost"
       />
       <Link
-        className="flex min-w-0 items-baseline gap-2 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus-ring"
+        className="flex min-w-0 items-center gap-3 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus-ring"
         href="/"
       >
-        <span className="text-ui font-bold tracking-[0.08em] whitespace-nowrap text-foreground uppercase">{site.organization}</span>
-        <span aria-hidden="true" className="text-primary-action">●</span>
+        <Image
+          alt={site.organization}
+          className="h-11 w-auto shrink-0"
+          height={160}
+          priority
+          src="/brand/black-owl-wordmark.png"
+          width={430}
+        />
+        <span aria-hidden="true" className="hidden text-primary-action sm:inline">●</span>
         <span className="hidden truncate font-mono sm:inline text-caption tracking-[0.14em] text-muted uppercase">{site.name}</span>
       </Link>
       <div className="ml-auto flex items-center gap-4">

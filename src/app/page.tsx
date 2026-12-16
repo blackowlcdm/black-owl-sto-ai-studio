@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 
+import { OwlEmblem3D } from "@/components/brand/owl-emblem-3d";
 import { Badge } from "@/components/ui/badge";
 import { ErrorState } from "@/components/ui/error-state";
 import { requireActiveProfile } from "@/lib/auth";
@@ -124,8 +125,9 @@ function Hero({ featured, previewMode }: { featured: HomeMedia | null; previewMo
           <span className="text-primary-action">.</span>
         </h1>
       </div>
-      <div className="flex flex-col justify-end gap-8 lg:col-span-4">
-          <p className="max-w-sm text-body-large font-light text-secondary">
+      <div className="flex flex-col gap-8 lg:col-span-4">
+          <OwlEmblem3D className="w-full max-w-[15rem] self-center sm:max-w-[18rem] lg:-mt-4 lg:max-w-[24rem] lg:self-start" />
+          <p className="max-w-sm lg:mt-auto text-body-large font-light text-secondary">
             One workspace for the Black Owl visual team: generate stills, animate them with{" "}
             {HIGGSFIELD_I2V_MODELS.length} video models, and review everything the team makes.
           </p>

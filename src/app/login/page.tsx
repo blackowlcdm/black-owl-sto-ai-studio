@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { redirect } from "next/navigation";
 
 import { isDevelopmentPreview } from "@/lib/development-preview";
@@ -22,9 +23,14 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <main className="grid min-h-dvh place-items-center px-4 py-10">
       <section className="w-full max-w-md rounded-lg border border-border-subtle bg-surface p-6 shadow-2xl shadow-black/20 sm:p-8">
         <div className="mb-8">
-          <p className="text-caption font-medium tracking-[0.18em] text-accent uppercase">
-            Black Owl
-          </p>
+          <Image
+            alt="Black Owl"
+            className="h-16 w-auto"
+            height={160}
+            priority
+            src="/brand/black-owl-wordmark.png"
+            width={430}
+          />
           <h1 className="mt-2 text-h2 font-semibold text-foreground">
             STO AI Studio
           </h1>

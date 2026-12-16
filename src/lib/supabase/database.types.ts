@@ -327,6 +327,10 @@ export type Database = {
         Args: { p_job_id: string };
         Returns: boolean;
       };
+      admin_provision_operator: {
+        Args: { p_user_id: string; p_display_name: string };
+        Returns: undefined;
+      };
       record_video_job_context: {
         Args: { p_job_id: string; p_estimated_cost_usd?: number | null; p_request_location?: string | null };
         Returns: boolean;

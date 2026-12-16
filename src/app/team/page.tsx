@@ -16,6 +16,8 @@ import { requireActiveProfile } from "@/lib/auth";
 import { isDevelopmentPreview } from "@/lib/development-preview";
 import { formatDateTime } from "@/lib/job-status";
 
+import { AddOperatorPanel } from "./add-operator-form";
+
 export const metadata = { title: "Team & Users" };
 
 export default async function TeamPage() {
@@ -57,14 +59,15 @@ export default async function TeamPage() {
     <main id="main" className={pageMainClass}>
       {header}
 
+      <AddOperatorPanel />
+
       <p
         role="note"
         className="rounded-md border border-border-subtle bg-surface px-4 py-3 text-ui text-muted"
       >
-        <span className="font-medium text-secondary">Read-only.</span> Inviting
-        people, changing roles, and disabling accounts need an approved,
-        audited server-side administration operation that has not been built
-        yet. Until then, account changes are made by a database owner.
+        <span className="font-medium text-secondary">Not in the app yet:</span>{" "}
+        changing roles, disabling accounts, resetting passwords, and adding
+        administrators. A database owner makes those changes in Supabase.
       </p>
 
       {members === null ? (

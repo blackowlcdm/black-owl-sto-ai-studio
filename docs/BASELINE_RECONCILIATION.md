@@ -74,5 +74,5 @@ Final `service_role` table privileges: `generation_jobs` SELECT; `profiles` SELE
 ## Not implemented (needs approval/spec)
 
 - Review Studio: needs a review/approval data model (database change + Notion spec).
-- Team management (invite, role change, disable): needs a new audited `SECURITY DEFINER` admin operation (database + authorization change).
+- Team management: adding operators is implemented (2026-12-16, `admin_provision_operator`). Role change, disable, and password reset still need audited admin operations.
 - Usage costs: model pricing unverified.

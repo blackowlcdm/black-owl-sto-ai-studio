@@ -352,8 +352,13 @@ function VideoWorkflow({
   onGenerationStateChange,
   onGenerate,
   liveVideoGeneration,
+  initialMotionPrompt = "",
+  initialHiggsfieldModelId = null,
 }: {
   liveVideoGeneration: boolean;
+  /** Prefilled from "Use prompt" in Review Studio. */
+  initialMotionPrompt?: string;
+  initialHiggsfieldModelId?: string | null;
   projects: ProjectOption[];
   results: WorkspaceGenerationResult[];
   previewMode: boolean;
@@ -373,17 +378,19 @@ function VideoWorkflow({
   const [projectFilter, setProjectFilter] = useState("");
   const [localSource, setLocalSource] = useState<LocalSourceImage | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [motionPrompt, setMotionPrompt] = useState("");
+  const [motionPrompt, setMotionPrompt] = useState(initialMotionPrompt);
   const [modelId, setModelId] =
     useState<VideoGenerationModelId>(defaultVideoModel);
   const [duration, setDuration] = useState<VideoDuration>(defaultVideoDuration);
   const [aspectRatio, setAspectRatio] = useState<VideoAspectRatio>(defaultVideoAspectRatio);
   const [resolution, setResolution] = useState<VideoResolution>(defaultVideoResolution);
   const [motionOption, setMotionOption] = useState(defaultVideoMotionOption ?? "");
+  const initialHiggsfieldModel =
+    HIGGSFIELD_I2V_MODELS.find((model) => model.id === initialHiggsfieldModelId) ?? defaultHiggsfieldModel;
   const [higgsfieldModelId, setHiggsfieldModelId] =
-    useState<HiggsfieldI2vModelId>(defaultHiggsfieldModel.id);
+    useState<HiggsfieldI2vModelId>(initialHiggsfieldModel.id);
   const [higgsfieldValues, setHiggsfieldValues] = useState<HiggsfieldFormValues>(
-    () => defaultHiggsfieldFormValues(defaultHiggsfieldModel),
+    () => defaultHiggsfieldFormValues(initialHiggsfieldModel),
   );
   const [endFrame, setEndFrame] = useState<EndFrameSelection | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -669,25 +676,50 @@ function VideoWorkflow({
   return (
     <section
       aria-label="Image-to-Video setup"
-      className={isVisible ? "space-y-3" : "hidden"}
+      className={isVisible ? "space-y-5 rounded-xl border border-border bg-surface/60 p-4 sm:p-5" : "hidden"}
       hidden={!isVisible}
     >
-      <header className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-caption font-medium tracking-wide text-muted uppercase">
-            Production panel
-          </p>
-          <h2 className="text-h3 font-semibold text-foreground">
-            Image-to-Video
+      <header className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-mono text-caption tracking-[0.16em] text-muted uppercase">
+            Generation dock
           </h2>
+          <Badge variant="outline">{isHiggsfieldModel ? "Higgsfield" : "UI preview"}</Badge>
         </div>
-        <Badge variant="outline">{isHiggsfieldModel ? "Higgsfield" : "UI preview"}</Badge>
+        <p className="flex flex-wrap gap-1.5" role="status">
+          <span className="sr-only">Mode: </span>
+          <span
+            className={[
+              "rounded-full border px-3 py-1 text-caption font-medium",
+              activeEndFrame
+                ? "border-border text-muted"
+                : "border-foreground bg-foreground text-background",
+            ].join(" ")}
+          >
+            Image → Video
+          </span>
+          {isHiggsfieldModel ? (
+            <span
+              className={[
+                "rounded-full border px-3 py-1 text-caption font-medium",
+                activeEndFrame
+                  ? "border-primary-action bg-primary-action text-primary-action-foreground"
+                  : higgsfieldModel.endFrameField
+                    ? "border-border text-muted"
+                    : "border-border-subtle text-muted/60 line-through",
+              ].join(" ")}
+              title={higgsfieldModel.endFrameField ? "Pick a last frame below to switch to this mode." : `${higgsfieldModel.name} does not take a last frame.`}
+            >
+              First → Last frame
+            </span>
+          ) : null}
+        </p>
       </header>
 
       <section className="space-y-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <h3 className="text-ui font-medium text-secondary">Source image</h3>
+            <h3 className="text-ui font-medium text-foreground"><span className="mr-2 font-mono text-caption text-primary-action">01</span>First frame</h3>
             <p className="mt-1 text-caption text-muted">
               {isHiggsfieldModel
                 ? "Pick an image from History or upload one. Uploads are stored privately when submitted."
@@ -977,13 +1009,31 @@ function VideoWorkflow({
         ) : null}
       </section>
 
+      {isHiggsfieldModel && higgsfieldModel.endFrameField ? (
+        <HiggsfieldEndFramePicker
+          disabled={isGenerating}
+          modelName={higgsfieldModel.name}
+          onLocalPreview={(url) => localPreviewUrls.current.add(url)}
+          onSelect={setEndFrame}
+          options={endFrameOptions}
+          selected={endFrame}
+        />
+      ) : isHiggsfieldModel ? (
+        <p className="text-ui font-medium text-foreground">
+          <span className="mr-2 font-mono text-caption text-primary-action">02</span>Last frame
+          <span className="ml-2 text-small font-normal text-muted">
+            {higgsfieldModel.name} has no last-frame input. Pick a model marked “first/last frame” or with end-frame support to use one.
+          </span>
+        </p>
+      ) : null}
+
       <div className="space-y-1">
         <div className="flex items-end justify-between gap-3">
           <label
-            className="text-ui font-medium text-secondary"
+            className="text-ui font-medium text-foreground"
             htmlFor="video-motion-prompt"
           >
-            Motion prompt
+            <span className="mr-2 font-mono text-caption text-primary-action">03</span>Motion prompt
           </label>
           <span className="text-small tabular-nums text-muted">
             {motionPrompt.length}/4000
@@ -1048,16 +1098,7 @@ function VideoWorkflow({
             resolveSourceAssetId={resolveSourceAssetId}
             resolveEndAssetId={resolveEndAssetId}
             endFrameKey={activeEndFrame ? (activeEndFrame.kind === "history" ? activeEndFrame.key : activeEndFrame.localId) : ""}
-            endFrameSlot={higgsfieldModel.endFrameField ? (
-              <HiggsfieldEndFramePicker
-                disabled={isGenerating}
-                modelName={higgsfieldModel.name}
-                onLocalPreview={(url) => localPreviewUrls.current.add(url)}
-                onSelect={setEndFrame}
-                options={endFrameOptions}
-                selected={endFrame}
-              />
-            ) : null}
+            endFrameSlot={null}
             modelId={higgsfieldModel.id}
             onModelChange={(model) => {
               setHiggsfieldModelId(model.id);
@@ -1192,6 +1233,7 @@ function VideoWorkflow({
       <div className="space-y-2 border-t border-border-subtle pt-3">
         <Button
           aria-describedby="video-generation-status"
+          className="w-full"
           disabled={isGenerating}
           isLoading={isGenerating}
           onClick={handleGenerate}
@@ -1805,7 +1847,11 @@ export function GeneratorWorkspace({
   initialWorkflow = "image",
   liveImageGeneration = false,
   liveVideoGeneration = false,
+  initialMotionPrompt = "",
+  initialHiggsfieldModelId = null,
 }: {
+  initialMotionPrompt?: string;
+  initialHiggsfieldModelId?: string | null;
   projects: ProjectOption[];
   initialResults: GenerationJobView[];
   initialProjectId: string | null;
@@ -2402,36 +2448,40 @@ export function GeneratorWorkspace({
 
   return (
     <main className="flex w-full min-w-0 flex-1 flex-col gap-4 px-4 py-4 sm:px-5 lg:px-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle pb-4">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
         <div>
-          <p className="text-caption font-medium tracking-[0.16em] text-accent uppercase">
+          <p className="flex items-center gap-3 font-mono text-caption tracking-[0.18em] text-muted uppercase">
+            <span aria-hidden="true" className="inline-block h-px w-8 bg-primary-action" />
             Creative workspace
           </p>
-          <h1 className="mt-1 text-h2 font-semibold text-foreground">
+          <h1 className="mt-3 text-h1 text-foreground">
             AI Generator
           </h1>
         </div>
         <div
           aria-label="Generator workflow"
-          className="flex flex-wrap gap-2"
+          className="inline-flex rounded-md border border-border bg-surface p-1"
           role="group"
         >
-          <Button
-            aria-pressed={workflowMode === "image"}
-            onClick={() => setWorkflowMode("image")}
-            size="sm"
-            variant={workflowMode === "image" ? "secondary" : "outline"}
-          >
-            Image
-          </Button>
-          <Button
-            aria-pressed={workflowMode === "video"}
-            onClick={() => setWorkflowMode("video")}
-            size="sm"
-            variant={workflowMode === "video" ? "secondary" : "outline"}
-          >
-            Image-to-Video
-          </Button>
+          {([
+            ["image", "Image"],
+            ["video", "Image → Video"],
+          ] as const).map(([mode, label]) => (
+            <button
+              aria-pressed={workflowMode === mode}
+              className={[
+                "h-8 rounded-sm px-3 text-small font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+                workflowMode === mode
+                  ? "bg-foreground text-background"
+                  : "text-secondary hover:text-foreground",
+              ].join(" ")}
+              key={mode}
+              onClick={() => setWorkflowMode(mode)}
+              type="button"
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </header>
 
@@ -2723,6 +2773,8 @@ export function GeneratorWorkspace({
         <VideoWorkflow
           isVisible={workflowMode === "video"}
           liveVideoGeneration={liveVideoGeneration && !previewMode}
+          initialMotionPrompt={initialMotionPrompt}
+          initialHiggsfieldModelId={initialHiggsfieldModelId}
           onSourceSelect={(key) => {
             setVideoSourceKey(key);
             if (videoGenerationState.phase === "failed") {

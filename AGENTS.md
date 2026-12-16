@@ -65,7 +65,7 @@ Supabase client helpers, a request proxy, and a profile/authorization migration 
 
 ## UI, architecture, and functional honesty
 
-- Follow the existing dark visual system and shared tokens in `src/app/globals.css`. The gold accent is provisional; do not describe it as brand-approved.
+- Follow the existing dark visual system and shared tokens in `src/app/globals.css`. The palette (black, charcoal, warm white, orange `#FF5A1F` used sparingly) comes from the owner's 2026-12-16 redesign brief. The display face Akony is not bundled: it renders only where it is installed locally and otherwise falls back to Space Grotesk.
 - Keep route-specific UI in its route and shared UI in reusable components where reuse is appropriate. Keep data access and business logic out of presentation components where practical.
 - Preserve semantic HTML, responsive behavior, keyboard access, visible focus, and reduced-motion support.
 - Never create buttons or controls that appear functional but do nothing. Never fake successful operations.

@@ -54,6 +54,8 @@ export type GenerationJobRow = {
   lease_expires_at: string | null;
   submitted_at: string | null;
   cancel_requested_at: string | null;
+  estimated_cost_usd: number | null;
+  request_location: string | null;
 };
 
 export type PromptType = "image" | "video";
@@ -324,6 +326,41 @@ export type Database = {
       request_video_generation_cancellation: {
         Args: { p_job_id: string };
         Returns: boolean;
+      };
+      record_video_job_context: {
+        Args: { p_job_id: string; p_estimated_cost_usd?: number | null; p_request_location?: string | null };
+        Returns: boolean;
+      };
+      list_review_videos: {
+        Args: {
+          p_job_id?: string | null;
+          p_owner_id?: string | null;
+          p_project_id?: string | null;
+          p_model?: string | null;
+          p_from?: string | null;
+          p_to?: string | null;
+          p_limit?: number;
+          p_offset?: number;
+        };
+        Returns: {
+          id: string;
+          user_id: string;
+          owner_name: string | null;
+          project_id: string | null;
+          project_name: string | null;
+          model: string;
+          prompt: string;
+          video: Json | null;
+          estimated_cost_usd: number | null;
+          request_location: string | null;
+          created_at: string;
+          completed_at: string | null;
+          total_count: number;
+        }[];
+      };
+      list_review_video_filters: {
+        Args: Record<string, never>;
+        Returns: { kind: "owner" | "project" | "model"; value: string; label: string | null }[];
       };
       create_video_generation_job: {
         Args: {

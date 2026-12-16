@@ -42,7 +42,7 @@ const navigationSections: {
       { label: "Prompt Library", icon: "prompts", href: "/prompts" },
       { label: "Queue & History", icon: "queue", href: "/queue" },
       { label: "Usage", icon: "usage", href: "/usage" },
-      { label: "Review Studio", icon: "review" },
+      { label: "Review Studio", icon: "review", href: "/review" },
     ],
   },
   {
@@ -174,12 +174,21 @@ export function StudioSidebar({
         id="studio-sidebar"
         aria-label="Studio sidebar"
         className={[
-          "fixed inset-y-0 left-0 z-50 flex h-dvh flex-col border-r border-border-subtle bg-surface transition-[width,transform] duration-200 motion-reduce:transition-none lg:sticky lg:top-0 lg:z-auto lg:visible lg:translate-x-0",
+          "fixed inset-y-0 left-0 z-50 flex h-dvh flex-col border-r border-border-subtle bg-background transition-[width,transform] duration-200 motion-reduce:transition-none lg:sticky lg:top-0 lg:z-auto lg:visible lg:translate-x-0",
           mobileOpen ? "visible w-[240px] translate-x-0" : "invisible w-[240px] -translate-x-full",
           collapsed ? "lg:w-[72px]" : "lg:w-[240px]",
         ].join(" ")}
       >
-        <div className="flex h-16 shrink-0 items-center justify-end border-b border-border-subtle px-3">
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-border-subtle px-3">
+          <span
+            aria-hidden="true"
+            className={[
+              "pl-3 font-mono text-caption tracking-[0.18em] text-muted uppercase",
+              collapsed ? "lg:hidden" : "",
+            ].join(" ")}
+          >
+            Index
+          </span>
           <IconButton
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-expanded={!collapsed}
@@ -218,7 +227,7 @@ export function StudioSidebar({
             <section key={section.label} aria-label={section.label}>
               <h2
                 className={[
-                  "mb-2 px-3 text-[10px] font-medium tracking-[0.16em] text-muted uppercase",
+                  "mb-2 px-3 font-mono text-[10px] tracking-[0.2em] text-muted uppercase",
                   collapsed ? "lg:sr-only" : "",
                 ].join(" ")}
               >
@@ -234,11 +243,11 @@ export function StudioSidebar({
                           pathname.startsWith(`${item.href}/`)
                         : false;
                   const itemClasses = [
-                    "relative flex min-h-10 w-full items-center gap-3 rounded-md px-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+                    "group relative flex min-h-9 w-full items-center gap-3 rounded-sm px-3 text-left text-ui transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
                     isActive
-                      ? "bg-primary-action/10 text-primary-action"
+                      ? "bg-surface-elevated text-foreground"
                       : item.href
-                        ? "text-secondary hover:bg-surface-elevated hover:text-foreground"
+                        ? "text-secondary hover:bg-surface hover:text-foreground"
                         : "cursor-not-allowed text-muted",
                     collapsed ? "lg:justify-center lg:px-0" : "",
                   ]
@@ -259,7 +268,7 @@ export function StudioSidebar({
                           {isActive ? (
                             <span
                               aria-hidden="true"
-                              className="absolute inset-y-2 left-0 w-0.5 rounded-r bg-primary-action"
+                              className="absolute inset-y-2 left-0 w-0.5 bg-primary-action"
                             />
                           ) : null}
                           <NavigationIcon name={item.icon} />

@@ -60,6 +60,14 @@ import {
   type EndFrameOption,
   type EndFrameSelection,
 } from "./higgsfield-end-frame-picker";
+import { isQueueItemActive, VideoQueueStage, type VideoQueueItem } from "./video-queue";
+import {
+  isActiveVideoStatus,
+  type GeneratorVideoJob,
+  type GeneratorVideoStatus,
+} from "@/lib/generator-video-jobs-core";
+import { MAX_ACTIVE_VIDEO_JOBS } from "@/lib/generation/higgsfield-video-limits";
+import type { StartedVideoJob } from "../review/review-video-actions";
 
 type ProjectOption = Pick<ProjectRow, "id" | "name">;
 
@@ -243,19 +251,31 @@ type VideoMockRequest = {
   idempotencyKey: string;
 };
 
-type VideoMockResult = VideoMockRequest & {
-  id: string;
-  createdAt: string;
-  provider?: "local_mock" | "higgsfield";
-  videoUrl?: string | null;
-  terminal?: boolean;
+type VideoStatusPayload = {
+  status: GeneratorVideoStatus;
+  error: string | null;
   retryAllowed?: boolean;
-  output: {
-    available: false;
-    label: string;
-    message: string;
-  } | null;
+  completedAt?: string | null;
+  cancellationUnavailable?: boolean;
+  videoUrl?: string | null;
 };
+
+function withVideoStatus(jobs: VideoQueueItem[], id: string, job: VideoStatusPayload): VideoQueueItem[] {
+  return jobs.map((item) => item.id !== id ? item : {
+    ...item,
+    status: job.status,
+    error: job.error,
+    retryAllowed: job.retryAllowed ?? true,
+    completedAt: job.completedAt ?? null,
+    cancellationUnavailable: job.cancellationUnavailable ?? false,
+    checkIssue: undefined,
+    ...(job.status === "completed" ? { videoUrl: job.videoUrl ?? null } : {}),
+  });
+}
+
+function withCheckIssue(jobs: VideoQueueItem[], id: string, issue: string): VideoQueueItem[] {
+  return jobs.map((item) => (item.id === id ? { ...item, checkIssue: issue } : item));
+}
 
 type VideoSourceImage = {
   key: string;
@@ -1680,160 +1700,6 @@ function ImageOutputCanvas({
   );
 }
 
-function VideoOutputCanvas({
-  result,
-  generationState,
-  onRetry,
-  onCancel,
-  canCancel,
-  canRetry,
-  isLive,
-}: {
-  isLive: boolean;
-  result: VideoMockResult | null;
-  generationState: WorkflowGenerationState;
-  onRetry: () => void;
-  onCancel: () => void;
-  canCancel: boolean;
-  canRetry: boolean;
-}) {
-  const isGenerating =
-    generationState.phase === "validating" ||
-    generationState.phase === "submitting" ||
-    generationState.phase === "queued" ||
-    generationState.phase === "processing" ||
-    generationState.phase === "generating";
-  const isFailed = generationState.phase === "failed";
-
-  return (
-    <section
-      aria-label="Video output canvas"
-      className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-4"
-    >
-      <header>
-        <p className="text-caption font-medium tracking-wide text-muted uppercase">
-          Image-to-Video workflow
-        </p>
-        <h2 className="text-h3 font-semibold text-foreground">Video canvas</h2>
-        <p className="mt-1 text-caption text-muted">
-          Source image <span aria-hidden="true">→</span> Motion prompt{" "}
-          <span aria-hidden="true">→</span> {result?.provider === "higgsfield" ? `${result.modelLabel} output` : isLive ? "Higgsfield video output" : "Mock job output"}
-        </p>
-      </header>
-      <div className="relative flex aspect-video min-h-[280px] w-full items-center justify-center overflow-hidden rounded-md bg-surface-elevated sm:min-h-[360px]">
-        {isGenerating ? (
-          <div
-            aria-live="polite"
-            className="flex flex-col items-center gap-3 text-center"
-            role="status"
-          >
-            <span
-              aria-hidden="true"
-              className="size-8 animate-spin rounded-full border-2 border-accent border-r-transparent"
-            />
-            <p className="text-ui font-medium text-foreground">
-              {generationState.phase === "submitting"
-                ? result?.provider === "higgsfield" ? `Submitting ${result.modelLabel} job...` : "Submitting mock job..."
-                : generationState.phase === "queued"
-                  ? result?.provider === "higgsfield" ? `${result.modelLabel} job queued...` : "Mock job queued..."
-                  : result?.provider === "higgsfield" ? `${result.modelLabel} is generating...` : "Mock job processing..."}
-            </p>
-            <p className="text-caption text-muted">{result?.provider === "higgsfield" ? "Progress is retrieved through the authenticated server lifecycle." : "No external provider is called."}</p>
-            {canCancel ? (
-              <Button onClick={onCancel} size="sm" type="button" variant="outline">
-                Request cancellation
-              </Button>
-            ) : null}
-          </div>
-        ) : isFailed ? (
-          <div
-            aria-live="assertive"
-            className="flex max-w-md flex-col items-center gap-3 px-5 text-center"
-            role="alert"
-          >
-            <p className="text-ui font-medium text-foreground">
-              {result?.provider === "higgsfield" ? `${result.modelLabel} job failed` : "Video mock job failed"}
-            </p>
-            <p className="text-small text-muted">
-              {generationState.error ?? "Check the prompt and source image."}
-            </p>
-            <Button onClick={onRetry} size="sm" type="button" variant="outline">
-              {canRetry ? "Retry" : "Review controls"}
-            </Button>
-          </div>
-        ) : generationState.phase === "cancelled" ? (
-          <div className="px-5 text-center" role="status">
-            <p className="text-ui font-medium text-foreground">{result?.provider === "higgsfield" ? `${result.modelLabel} job cancelled` : "Mock job cancelled"}</p>
-            <p className="mt-1 text-caption text-muted">No video output was created.</p>
-          </div>
-        ) : result && generationState.phase === "completed" ? (
-          result.provider === "higgsfield" && result.videoUrl ? (
-            <video className="h-full w-full object-contain" controls playsInline preload="metadata" aria-label={`Generated ${result.modelLabel} video`}>
-              <source src={result.videoUrl} type="video/mp4" />
-            </video>
-          ) : result.provider === "higgsfield" ? (
-            <div className="px-5 text-center" role="alert">
-              <p className="text-ui font-medium text-foreground">Video completed, playback unavailable</p>
-              <p className="mt-1 text-caption text-muted">The private output link could not be created. Refresh the job status or check Storage access.</p>
-            </div>
-          ) : (
-            <>
-              <Image
-                alt={`Source still image: ${result.sourceImageName}`}
-                className="object-contain"
-                fill
-                sizes="(max-width: 1280px) 100vw, 65vw"
-                src={result.sourceImageUrl}
-                unoptimized
-              />
-              <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-between gap-2 bg-gradient-to-b from-black/70 to-transparent p-3">
-                <Badge variant="outline">Mock job completed</Badge>
-                <Badge variant="outline">{result.duration}</Badge>
-              </div>
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent px-4 pb-4 pt-12">
-                <p className="text-caption font-semibold text-accent">Input still · no video fixture attached</p>
-                <p className="text-caption font-medium text-white">{result.sourceImageName}</p>
-                <p className="mt-1 line-clamp-2 text-small text-white/80">{result.prompt}</p>
-              </div>
-            </>
-          )
-        ) : (
-          <EmptyState
-            className="min-h-full"
-            title="Your video canvas is ready"
-            description="Select a source image and model, then add a motion prompt to generate a video."
-          />
-        )}
-      </div>
-      {result && generationState.phase === "completed" ? (
-        <div className="flex flex-col gap-3 border-t border-border-subtle pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-caption text-muted">
-              {result.modelLabel} · {formatDate(result.createdAt)} · {result.duration}
-            </p>
-            <p className="max-w-full truncate text-caption text-secondary">
-              Selected project (not saved):{" "}
-              {result.projectName ?? "No project"}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={onRetry} size="sm" type="button" variant="outline">
-              {canRetry ? "Generate again" : "Review controls"}
-            </Button>
-          </div>
-          <div className="rounded-md border border-border-subtle bg-surface px-3 py-3 text-small text-secondary" role="status">
-            {result.provider === "higgsfield" ? (
-              <><p className="font-medium text-foreground">{result.modelLabel} output · private application Storage</p><p className="mt-1 text-caption text-muted">Job {result.id} · signed playback URL expires shortly.</p></>
-            ) : (
-              <><p className="font-medium text-foreground">{result.output?.label ?? "Mock output metadata"}</p><p className="mt-1">{result.output?.message ?? "Lifecycle completed. No playable video fixture is configured."}</p><p className="mt-1 text-caption text-muted">Job {result.id} · local mock provider · in-memory only</p></>
-            )}
-          </div>
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
 export function GeneratorWorkspace({
   projects,
   initialResults,
@@ -1849,9 +1715,14 @@ export function GeneratorWorkspace({
   liveVideoGeneration = false,
   initialMotionPrompt = "",
   initialHiggsfieldModelId = null,
+  initialVideoJobs = [],
+  videoJobsError = false,
 }: {
   initialMotionPrompt?: string;
   initialHiggsfieldModelId?: string | null;
+  /** The viewer's recent Higgsfield video jobs, newest first. */
+  initialVideoJobs?: GeneratorVideoJob[];
+  videoJobsError?: boolean;
   projects: ProjectOption[];
   initialResults: GenerationJobView[];
   initialProjectId: string | null;
@@ -1904,13 +1775,25 @@ export function GeneratorWorkspace({
         : null,
     );
   });
+  // Validation and submission feedback for the video dock only; each job
+  // carries its own status in the queue.
   const [videoGenerationState, setVideoGenerationState] =
     useState<WorkflowGenerationState>(() => createGenerationState());
-  const [videoResult, setVideoResult] = useState<VideoMockResult | null>(null);
-  const [lastVideoRequest, setLastVideoRequest] =
-    useState<VideoMockRequest | null>(null);
+  const [videoJobs, setVideoJobs] = useState<VideoQueueItem[]>(() =>
+    initialVideoJobs.map((job) => ({
+      ...job,
+      provider: "higgsfield",
+      projectName: job.projectId
+        ? projects.find((project) => project.id === job.projectId)?.name ?? "Project unavailable"
+        : null,
+    })),
+  );
+  const [selectedVideoJobId, setSelectedVideoJobId] = useState<string | null>(
+    initialVideoJobs[0]?.id ?? null,
+  );
+  // Inputs of jobs submitted from this tab, so failed ones can be retried.
+  const videoRequests = useRef(new Map<string, VideoMockRequest>());
   const generationLock = useRef(false);
-  const videoValidationLock = useRef(false);
 
   const selectedResult =
     results.find((result) => result.id === selectedResultId) ??
@@ -1921,12 +1804,50 @@ export function GeneratorWorkspace({
     imageModels[0];
   const isGenerating =
     imageGenerationState.phase === "validating" ||
-    imageGenerationState.phase === "generating" ||
+    imageGenerationState.phase === "generating";
+  const isVideoDockBusy =
     videoGenerationState.phase === "validating" ||
-    videoGenerationState.phase === "submitting" ||
-    videoGenerationState.phase === "queued" ||
-    videoGenerationState.phase === "processing" ||
-    videoGenerationState.phase === "generating";
+    videoGenerationState.phase === "submitting";
+  // Only server-accepted Higgsfield jobs are polled; one loop covers all of them.
+  const pollingVideoIds = videoJobs
+    .filter((job) => job.provider === "higgsfield" && isActiveVideoStatus(job.status))
+    .map((job) => job.id)
+    .join(",");
+
+  useEffect(() => {
+    if (!pollingVideoIds || previewMode) return;
+    let stopped = false;
+    let running = false;
+    async function checkAll() {
+      if (running) return;
+      running = true;
+      for (const id of pollingVideoIds.split(",")) {
+        if (stopped) break;
+        try {
+          const response = await fetch(`/api/video-jobs/${encodeURIComponent(id)}/poll`, { method: "POST" });
+          const payload = await response.json().catch(() => ({})) as { job?: VideoStatusPayload; error?: string };
+          const job = payload.job;
+          if (stopped) break;
+          if (response.ok && job) {
+            setVideoJobs((jobs) => withVideoStatus(jobs, id, job));
+          } else {
+            const issue = payload.error ?? `The server answered HTTP ${response.status}.`;
+            setVideoJobs((jobs) => withCheckIssue(jobs, id, issue));
+          }
+        } catch {
+          // A missed check is retried on the next round.
+          if (!stopped) setVideoJobs((jobs) => withCheckIssue(jobs, id, "The server could not be reached."));
+        }
+      }
+      running = false;
+    }
+    void checkAll();
+    const timer = window.setInterval(() => void checkAll(), 5_000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [pollingVideoIds, previewMode]);
 
   function updateGenerationState(
     workflow: WorkflowMode,
@@ -2127,249 +2048,201 @@ export function GeneratorWorkspace({
     }
   }
 
-  async function runMockVideoGeneration(
-    request: VideoMockRequest,
-    validationLockAcquired = false,
-  ) {
-    if (request.modelId.startsWith("higgsfield-")) {
-      await runHiggsfieldVideoGeneration(request, validationLockAcquired);
+  function updateVideoJob(id: string, patch: Partial<VideoQueueItem>) {
+    setVideoJobs((jobs) => jobs.map((job) => (job.id === id ? { ...job, ...patch } : job)));
+  }
+
+  function applyVideoStatus(id: string, job: VideoStatusPayload) {
+    setVideoJobs((jobs) => withVideoStatus(jobs, id, job));
+  }
+
+  function queueItemFor(request: VideoMockRequest, id: string, provider: VideoQueueItem["provider"]): VideoQueueItem {
+    return {
+      id,
+      provider,
+      modelId: request.modelId,
+      modelLabel: request.modelLabel,
+      prompt: request.prompt,
+      status: "submitting",
+      error: null,
+      retryAllowed: true,
+      createdAt: new Date().toISOString(),
+      completedAt: null,
+      projectId: request.projectId,
+      projectName: request.projectName,
+      videoUrl: null,
+      cancellationUnavailable: false,
+      canResubmit: true,
+      ...(provider === "local_mock" ? { sourceImageUrl: request.sourceImageUrl } : {}),
+    };
+  }
+
+  async function submitVideo(request: VideoMockRequest) {
+    const isHiggsfield = request.modelId.startsWith("higgsfield-");
+    if (previewMode && isHiggsfield) {
+      updateGenerationState("video", "failed", "Higgsfield generation is unavailable in Development Preview.");
       return;
     }
-    if (
-      (generationLock.current && !validationLockAcquired) ||
-      previewMode
-    ) {
-      updateGenerationState(
-        "video",
-        "failed",
-        "Another generation is already in progress. Try again when it finishes.",
-      );
+    if (isHiggsfield && videoJobs.filter((job) => job.provider === "higgsfield" && isQueueItemActive(job)).length >= MAX_ACTIVE_VIDEO_JOBS) {
+      updateGenerationState("video", "failed", `You already have ${MAX_ACTIVE_VIDEO_JOBS} videos in progress. Wait for one to finish, then generate again.`);
       return;
     }
-    generationLock.current = true;
-    videoValidationLock.current = false;
-    setLastVideoRequest(request);
+
+    const pendingId = `pending-${request.idempotencyKey}`;
+    setVideoJobs((jobs) => [queueItemFor(request, pendingId, isHiggsfield ? "higgsfield" : "local_mock"), ...jobs]);
+    setSelectedVideoJobId(pendingId);
     updateGenerationState("video", "submitting");
+
     try {
-      const form = new FormData();
-      form.set("request", JSON.stringify({
+      const accepted = isHiggsfield ? await submitHiggsfieldVideo(request) : await submitMockVideo(request);
+      videoRequests.current.set(accepted.id, request);
+      setVideoJobs((jobs) => jobs.map((job) => job.id === pendingId
+        ? { ...job, id: accepted.id, createdAt: accepted.createdAt, status: accepted.status, error: accepted.error, retryAllowed: accepted.retryAllowed }
+        : job));
+      setSelectedVideoJobId((current) => (current === pendingId ? accepted.id : current));
+      updateGenerationState("video", "idle");
+      if (!isHiggsfield) void followMockVideo(accepted.id);
+    } catch (error) {
+      // Nothing was accepted, so the placeholder is removed and the dock explains why.
+      setVideoJobs((jobs) => jobs.filter((job) => job.id !== pendingId));
+      setSelectedVideoJobId((current) => (current === pendingId ? null : current));
+      updateGenerationState("video", "failed", error instanceof Error ? error.message : `${request.modelLabel} job could not be submitted.`);
+    }
+  }
+
+  async function submitHiggsfieldVideo(request: VideoMockRequest) {
+    let sourceAssetId = request.sourceAssetId;
+    if (request.sourceKind === "upload") {
+      if (request.uploadedSourceAssetId) {
+        sourceAssetId = request.uploadedSourceAssetId;
+      } else {
+        if (!request.sourceFile) throw new Error("Choose the source image again before submitting.");
+        sourceAssetId = await uploadSourceImage(request.sourceFile);
+      }
+    }
+    let endAssetId: string | null = null;
+    if (request.endFrame) {
+      if (request.endFrame.assetId) {
+        endAssetId = request.endFrame.assetId;
+      } else {
+        if (!request.endFrame.file) throw new Error("Choose the end frame again before submitting.");
+        endAssetId = await uploadSourceImage(request.endFrame.file);
+      }
+    }
+    const response = await fetch("/api/video-jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
         modelId: request.modelId,
         prompt: request.prompt,
-        settings: {
-          duration: request.duration,
-          aspectRatio: request.aspectRatio,
-          resolution: request.resolution,
-          ...(request.motionOption ? { motionOption: request.motionOption } : {}),
-        },
-        sourceImage: {
-          kind: request.sourceKind,
-          assetId: request.sourceAssetId,
-          name: request.sourceImageName,
-          mimeType: request.sourceMimeType,
-          bytes: request.sourceBytes,
-        },
-      }));
-      if (request.sourceFile) form.set("sourceImage", request.sourceFile);
+        sourceKind: request.sourceKind,
+        sourceAssetId,
+        ...(endAssetId ? { endAssetId } : {}),
+        projectId: request.projectId,
+        idempotencyKey: request.idempotencyKey,
+        settings: request.providerSettings ?? {},
+      }),
+    });
+    const submitted = await response.json() as { job?: VideoStatusPayload & { id: string; createdAt: string }; error?: string };
+    if (!response.ok || !submitted.job) throw new Error(submitted.error ?? `${request.modelLabel} job could not be submitted.`);
+    return {
+      id: submitted.job.id,
+      createdAt: submitted.job.createdAt,
+      status: submitted.job.status,
+      error: submitted.job.error,
+      retryAllowed: submitted.job.retryAllowed ?? true,
+    };
+  }
 
-      const submitResponse = await fetch("/api/mock-video-jobs", {
-        method: "POST",
-        body: form,
-      });
-      const submitPayload = await submitResponse.json() as {
-        job?: { id: string; status: GenerationPhase; createdAt: string };
-        error?: string;
-      };
-      if (!submitResponse.ok || !submitPayload.job) {
-        throw new Error(submitPayload.error ?? "Mock generation job could not be submitted.");
-      }
+  async function submitMockVideo(request: VideoMockRequest) {
+    const form = new FormData();
+    form.set("request", JSON.stringify({
+      modelId: request.modelId,
+      prompt: request.prompt,
+      settings: {
+        duration: request.duration,
+        aspectRatio: request.aspectRatio,
+        resolution: request.resolution,
+        ...(request.motionOption ? { motionOption: request.motionOption } : {}),
+      },
+      sourceImage: {
+        kind: request.sourceKind,
+        assetId: request.sourceAssetId,
+        name: request.sourceImageName,
+        mimeType: request.sourceMimeType,
+        bytes: request.sourceBytes,
+      },
+    }));
+    if (request.sourceFile) form.set("sourceImage", request.sourceFile);
+    const response = await fetch("/api/mock-video-jobs", { method: "POST", body: form });
+    const payload = await response.json() as { job?: { id: string; createdAt: string }; error?: string };
+    if (!response.ok || !payload.job) throw new Error(payload.error ?? "Mock generation job could not be submitted.");
+    return { id: payload.job.id, createdAt: payload.job.createdAt, status: "queued" as const, error: null, retryAllowed: true };
+  }
 
-      const jobId = submitPayload.job.id;
-      setVideoResult({
-        ...request,
-        id: jobId,
-        createdAt: submitPayload.job.createdAt,
-        provider: "local_mock",
-        output: null,
-      });
-      updateGenerationState("video", "queued");
-
+  async function followMockVideo(jobId: string) {
+    try {
       for (let attempt = 0; attempt < 20; attempt += 1) {
         await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
-        const response = await fetch(`/api/mock-video-jobs/${encodeURIComponent(jobId)}/poll`, {
-          method: "POST",
-        });
+        const response = await fetch(`/api/mock-video-jobs/${encodeURIComponent(jobId)}/poll`, { method: "POST" });
         const payload = await response.json() as {
-          job?: {
-            status: "queued" | "processing" | "completed" | "failed" | "cancelled";
-            error: string | null;
-            output: VideoMockResult["output"];
-          };
+          job?: { status: GeneratorVideoStatus; error: string | null; output: { label: string; message: string } | null };
           error?: string;
         };
-        if (!response.ok || !payload.job) {
-          throw new Error(payload.error ?? "Mock generation status could not be retrieved.");
-        }
-        if (payload.job.status === "completed") {
-          setVideoResult((current) => current ? { ...current, output: payload.job?.output ?? null } : current);
-          updateGenerationState("video", "completed");
-          return;
-        }
-        if (payload.job.status === "failed") {
-          updateGenerationState("video", "failed", payload.job.error ?? "Mock provider failed.");
-          return;
-        }
-        if (payload.job.status === "cancelled") {
-          updateGenerationState("video", "cancelled");
-          return;
-        }
-        updateGenerationState("video", payload.job.status);
+        if (!response.ok || !payload.job) throw new Error(payload.error ?? "Mock generation status could not be retrieved.");
+        updateVideoJob(jobId, {
+          status: payload.job.status,
+          error: payload.job.error,
+          ...(payload.job.output ? { note: `${payload.job.output.label}: ${payload.job.output.message}` } : {}),
+        });
+        if (!isActiveVideoStatus(payload.job.status)) return;
       }
       throw new Error("Mock job status polling timed out. The in-memory job may still be running.");
-    } catch (generationError) {
-      updateGenerationState(
-        "video",
-        "failed",
-        generationError instanceof Error
-          ? generationError.message
-          : "The mock video job could not be completed.",
-      );
-    } finally {
-      generationLock.current = false;
-    }
-  }
-
-  async function runHiggsfieldVideoGeneration(request: VideoMockRequest, validationLockAcquired = false) {
-    if ((generationLock.current && !validationLockAcquired) || previewMode) {
-      updateGenerationState("video", "failed", "Higgsfield generation is unavailable in Development Preview or while another job is active.");
-      return;
-    }
-    generationLock.current = true;
-    videoValidationLock.current = false;
-    setLastVideoRequest(request);
-    updateGenerationState("video", "submitting");
-    try {
-      let sourceAssetId = request.sourceAssetId;
-      if (request.sourceKind === "upload") {
-        if (request.uploadedSourceAssetId) {
-          sourceAssetId = request.uploadedSourceAssetId;
-        } else {
-          if (!request.sourceFile) throw new Error("Choose the source image again before submitting.");
-          sourceAssetId = await uploadSourceImage(request.sourceFile);
-        }
-      }
-      let endAssetId: string | null = null;
-      if (request.endFrame) {
-        if (request.endFrame.assetId) {
-          endAssetId = request.endFrame.assetId;
-        } else {
-          if (!request.endFrame.file) throw new Error("Choose the end frame again before submitting.");
-          endAssetId = await uploadSourceImage(request.endFrame.file);
-        }
-      }
-      const response = await fetch("/api/video-jobs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          modelId: request.modelId,
-          prompt: request.prompt,
-          sourceKind: request.sourceKind,
-          sourceAssetId,
-          ...(endAssetId ? { endAssetId } : {}),
-          projectId: request.projectId,
-          idempotencyKey: request.idempotencyKey,
-          settings: request.providerSettings ?? {},
-        }),
-      });
-      const submitted = await response.json() as {
-        job?: { id: string; status: GenerationPhase; createdAt: string; retryAllowed?: boolean; error?: string | null };
-        error?: string;
-      };
-      if (!response.ok || !submitted.job) throw new Error(submitted.error ?? `${request.modelLabel} job could not be submitted.`);
-      const jobId = submitted.job.id;
-      const submittedTerminal = ["completed", "failed", "cancelled"].includes(submitted.job.status);
-      setVideoResult({ ...request, id: jobId, createdAt: submitted.job.createdAt, provider: "higgsfield", videoUrl: null, terminal: submittedTerminal, retryAllowed: submitted.job.retryAllowed, output: null });
-      updateGenerationState("video", submitted.job.status === "failed" ? "failed" : "queued", submitted.job.error ?? null);
-      await pollHiggsfieldVideoJob(jobId, true);
     } catch (error) {
-      updateGenerationState("video", "failed", error instanceof Error ? error.message : `${request.modelLabel} job failed.`);
-    } finally {
-      generationLock.current = false;
+      updateVideoJob(jobId, { status: "failed", error: error instanceof Error ? error.message : "The mock video job could not be completed." });
     }
   }
 
-  async function pollHiggsfieldVideoJob(jobId: string, lockAlreadyHeld = false) {
-    if (generationLock.current && !lockAlreadyHeld) return;
-    if (!lockAlreadyHeld) generationLock.current = true;
+  function retryVideoJob(id: string) {
+    const request = videoRequests.current.get(id);
+    if (!request) return;
+    void submitVideo({ ...request, idempotencyKey: crypto.randomUUID() });
+  }
+
+  async function cancelVideoJob(id: string) {
+    const item = videoJobs.find((job) => job.id === id);
+    if (!item) return;
     try {
-      // Video models can take several minutes; poll every 3 s for up to 15 minutes.
-      for (let attempt = 0; attempt < 300; attempt += 1) {
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 3_000));
-        const pollResponse = await fetch(`/api/video-jobs/${encodeURIComponent(jobId)}/poll`, { method: "POST" });
-        const pollPayload = await pollResponse.json() as {
-          job?: { status: "queued" | "processing" | "completed" | "failed" | "cancelled"; error: string | null; videoUrl: string | null; retryAllowed?: boolean };
-          error?: string;
-        };
-        if (!pollResponse.ok || !pollPayload.job) throw new Error(pollPayload.error ?? "Video job status could not be retrieved.");
-        if (pollPayload.job.status === "completed") {
-          setVideoResult((current) => current ? { ...current, videoUrl: pollPayload.job?.videoUrl ?? null, terminal: true } : current);
-          updateGenerationState("video", "completed");
-          return;
-        }
-        if (pollPayload.job.status === "failed") {
-          setVideoResult((current) => current ? { ...current, terminal: true, retryAllowed: pollPayload.job?.retryAllowed } : current);
-          updateGenerationState("video", "failed", pollPayload.job.error ?? "Video generation failed.");
-          return;
-        }
-        if (pollPayload.job.status === "cancelled") {
-          setVideoResult((current) => current ? { ...current, terminal: true } : current);
-          updateGenerationState("video", "cancelled");
-          return;
-        }
-        updateGenerationState("video", pollPayload.job.status);
-      }
-      throw new Error("Stopped checking after 15 minutes. The job may still finish; check History or the Asset Library later.");
-    } catch (error) {
-      updateGenerationState("video", "failed", error instanceof Error ? error.message : "Video job status could not be retrieved.");
-    } finally {
-      if (!lockAlreadyHeld) generationLock.current = false;
-    }
-  }
-
-  function retryVideoGeneration() {
-    if (videoResult?.provider === "higgsfield" && videoResult.retryAllowed === false) return;
-    if (lastVideoRequest) {
-      if (videoResult?.provider === "higgsfield" && !videoResult.terminal) {
-        void pollHiggsfieldVideoJob(videoResult.id);
-      } else {
-        void runMockVideoGeneration({
-          ...lastVideoRequest,
-          idempotencyKey: videoResult?.provider === "higgsfield" ? crypto.randomUUID() : lastVideoRequest.idempotencyKey,
-        });
-      }
-      return;
-    }
-
-    const motionPromptInput = document.getElementById("video-motion-prompt");
-    motionPromptInput?.scrollIntoView({ behavior: "smooth", block: "center" });
-    motionPromptInput?.focus();
-  }
-
-  async function cancelVideoGeneration() {
-    if (!videoResult) return;
-    try {
-      const route = videoResult.provider === "higgsfield" ? "/api/video-jobs" : "/api/mock-video-jobs";
-      const response = await fetch(`${route}/${encodeURIComponent(videoResult.id)}/cancel`, {
-        method: "POST",
-      });
-      const payload = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(payload.error ?? "Mock job cancellation could not be requested.");
+      const route = item.provider === "higgsfield" ? "/api/video-jobs" : "/api/mock-video-jobs";
+      const response = await fetch(`${route}/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+      const payload = await response.json() as { job?: VideoStatusPayload; error?: string };
+      if (!response.ok) throw new Error(payload.error ?? "Cancellation could not be requested.");
+      updateVideoJob(id, { note: "Cancellation requested. The status updates on the next check." });
+      if (payload.job) applyVideoStatus(id, payload.job);
     } catch (cancelError) {
-      updateGenerationState(
-        "video",
-        "failed",
-        cancelError instanceof Error ? cancelError.message : "Mock job cancellation failed.",
-      );
+      updateVideoJob(id, { note: cancelError instanceof Error ? cancelError.message : "Cancellation failed." });
     }
+  }
+
+  function addRegeneratedVideo(sourceId: string, job: StartedVideoJob) {
+    const source = videoJobs.find((item) => item.id === sourceId);
+    if (!source) return;
+    const status: GeneratorVideoStatus = job.status === "submitted" ? "queued"
+      : job.status === "processing" || job.status === "completed" || job.status === "failed" || job.status === "cancelled" ? job.status : "queued";
+    setVideoJobs((jobs) => [{
+      ...source,
+      id: job.id,
+      status,
+      error: job.error,
+      retryAllowed: job.retryAllowed ?? true,
+      createdAt: job.createdAt,
+      completedAt: null,
+      videoUrl: null,
+      cancellationUnavailable: false,
+      canResubmit: false,
+      note: undefined,
+    }, ...jobs]);
+    setSelectedVideoJobId(job.id);
   }
 
   function reuseGeneration(result: WorkspaceGenerationResult) {
@@ -2505,7 +2378,7 @@ export function GeneratorWorkspace({
       <div
         className={
           workflowMode === "video"
-            ? "grid min-h-0 flex-1 items-start gap-4 xl:grid-cols-[minmax(320px,380px)_minmax(0,1fr)]"
+            ? "grid min-h-0 flex-1 items-start gap-4 lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)]"
             : "grid min-h-0 flex-1 items-start gap-4 lg:grid-cols-[190px_minmax(0,1fr)] xl:grid-cols-[190px_minmax(320px,380px)_minmax(0,1fr)]"
         }
       >
@@ -2525,7 +2398,7 @@ export function GeneratorWorkspace({
           className={[
             "min-w-0 space-y-5 xl:overflow-y-auto xl:pr-2",
             workflowMode === "video"
-              ? "xl:max-h-[calc(100dvh-18rem)]"
+              ? "lg:max-h-[calc(100dvh-12rem)] lg:overflow-y-auto"
               : "xl:max-h-[calc(100dvh-7rem)]",
           ].join(" ")}
         >
@@ -2783,26 +2656,10 @@ export function GeneratorWorkspace({
           }}
           onProjectChange={setProjectId}
           onGenerationStateChange={(phase, generationError) => {
-            if (phase === "validating") {
-              setLastVideoRequest(null);
-            }
-            if (phase === "validating" && !generationLock.current) {
-              generationLock.current = true;
-              videoValidationLock.current = true;
-            } else if (
-              (phase === "failed" || phase === "idle") &&
-              videoValidationLock.current
-            ) {
-              generationLock.current = false;
-              videoValidationLock.current = false;
-            }
             updateGenerationState("video", phase, generationError ?? null);
           }}
           onGenerate={(request) => {
-            void runMockVideoGeneration(
-              request,
-              videoValidationLock.current,
-            );
+            void submitVideo(request);
           }}
           previewMode={previewMode}
           projectId={projectId}
@@ -2810,7 +2667,7 @@ export function GeneratorWorkspace({
           results={results}
           selectedSourceKey={videoSourceKey}
           generationState={videoGenerationState}
-          isGenerating={isGenerating}
+          isGenerating={isVideoDockBusy}
         />
         </section>
 
@@ -2836,14 +2693,14 @@ export function GeneratorWorkspace({
             }
           />
         ) : (
-          <VideoOutputCanvas
-            canRetry={Boolean(lastVideoRequest) && videoResult?.retryAllowed !== false}
-            canCancel={videoGenerationState.phase === "queued" || videoGenerationState.phase === "processing"}
-            generationState={videoGenerationState}
-            onCancel={() => void cancelVideoGeneration()}
-            isLive={liveVideoGeneration && !previewMode}
-            onRetry={retryVideoGeneration}
-            result={videoResult}
+          <VideoQueueStage
+            items={videoJobs}
+            loadError={videoJobsError}
+            onCancel={(id) => void cancelVideoJob(id)}
+            onRegenerated={addRegeneratedVideo}
+            onRetry={retryVideoJob}
+            onSelect={setSelectedVideoJobId}
+            selectedId={selectedVideoJobId}
           />
         )}
       </div>

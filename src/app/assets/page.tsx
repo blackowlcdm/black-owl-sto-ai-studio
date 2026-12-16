@@ -259,14 +259,10 @@ export default async function AssetLibraryPage({
   } else {
     const supabase = await createClient();
     const profile = await requireActiveProfile(supabase);
-    let projectsQuery = supabase
+    const projectsQuery = supabase
       .from("projects")
       .select("id, name")
       .order("name", { ascending: true });
-
-    if (profile.role === "operator") {
-      projectsQuery = projectsQuery.eq("owner_id", profile.userId);
-    }
 
     let jobsQuery = supabase
       .from("generation_jobs")

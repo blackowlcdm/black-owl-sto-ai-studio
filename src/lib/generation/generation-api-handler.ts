@@ -21,10 +21,10 @@ export type GenerationApiDependencies<TClient> = {
   isDevelopmentPreview(): boolean | Promise<boolean>;
   createClient(): Promise<TClient>;
   getAuthState(client: TClient): Promise<GenerationApiAuthState>;
+  /** Projects are shared: any active project in the workspace is allowed. */
   findAccessibleProject(
     client: TClient,
     projectId: string,
-    ownerId: string | null,
   ): Promise<ProjectLookupResult>;
   execute(
     client: TClient,
@@ -138,7 +138,6 @@ export function createGenerationApiHandler<TClient>(
           projectAccess = await dependencies.findAccessibleProject(
             client,
             validation.request.projectId,
-            authState.context.role === "operator" ? authState.context.userId : null,
           );
         } catch {
           console.error("Generation project authorization check failed.");

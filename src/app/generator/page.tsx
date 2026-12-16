@@ -78,15 +78,11 @@ export default async function GeneratorPage({
   const supabase = await createClient();
   const profile = await requireActiveProfile(supabase);
 
-  let projectsQuery = supabase
+  const projectsQuery = supabase
     .from("projects")
     .select("id, name")
     .eq("status", "active")
     .order("name", { ascending: true });
-
-  if (profile.role === "operator") {
-    projectsQuery = projectsQuery.eq("owner_id", profile.userId);
-  }
 
   const [projectsResult, jobsResult, videoJobs] = await Promise.all([
     projectsQuery,

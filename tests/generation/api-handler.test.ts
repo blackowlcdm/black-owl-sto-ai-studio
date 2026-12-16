@@ -32,7 +32,7 @@ function createHandler(options: {
 } = {}) {
   const calls = {
     createClient: 0,
-    projectChecks: [] as { projectId: string; ownerId: string | null }[],
+    projectChecks: [] as { projectId: string }[],
     executions: [] as { actorId: string; request: ImageGenerationRequest; signal: AbortSignal }[],
   };
   const client: TestClient = { id: "session-client" };
@@ -49,8 +49,8 @@ function createHandler(options: {
         context: { userId: "user-1", role: "operator" },
       };
     },
-    async findAccessibleProject(_receivedClient, projectId, ownerId) {
-      calls.projectChecks.push({ projectId, ownerId });
+    async findAccessibleProject(_receivedClient, projectId) {
+      calls.projectChecks.push({ projectId });
       if (options.projectFailure) throw new Error("private database detail");
       return options.projectResult ?? "allowed";
     },
@@ -123,12 +123,12 @@ test("unsupported workflows and models never reach orchestration", async () => {
   assert.equal(calls.executions.length, 0);
 });
 
-test("project ownership is enforced for Operators and Admin lookup is not owner-scoped", async () => {
+test("project lookup is workspace-wide and an unavailable project is refused", async () => {
   const projectId = "10000000-0000-4000-8000-000000000001";
   const denied = createHandler({ projectResult: "denied" });
   const deniedResponse = await denied.handler(request({ ...validPayload, projectId }));
   assert.equal(deniedResponse.status, 400);
-  assert.deepEqual(denied.calls.projectChecks, [{ projectId, ownerId: "user-1" }]);
+  assert.deepEqual(denied.calls.projectChecks, [{ projectId }]);
   assert.equal(denied.calls.executions.length, 0);
 
   const admin = createHandler({
@@ -137,7 +137,12 @@ test("project ownership is enforced for Operators and Admin lookup is not owner-
   });
   const adminResponse = await admin.handler(request({ ...validPayload, projectId }));
   assert.equal(adminResponse.status, 200);
-  assert.deepEqual(admin.calls.projectChecks, [{ projectId, ownerId: null }]);
+  assert.deepEqual(admin.calls.projectChecks, [{ projectId }]);
+
+  const operator = createHandler({ projectResult: "allowed" });
+  const operatorResponse = await operator.handler(request({ ...validPayload, projectId }));
+  assert.equal(operatorResponse.status, 200);
+  assert.deepEqual(operator.calls.projectChecks, [{ projectId }]);
   assert.equal(admin.calls.executions[0]?.actorId, "admin-1");
 });
 

@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { isDevelopmentPreview } from "@/lib/development-preview";
 import { PREVIEW_PROFILE, PREVIEW_PROJECTS } from "@/lib/development-preview-data";
 import { requireActiveProfile } from "@/lib/auth";
+import { canManageProject, projectOwnerLabel, type ProjectViewer } from "@/lib/project-access";
+import { loadProfileNames } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 import type {
   ProjectRow,
@@ -28,19 +30,15 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
-function ownerLabel(project: ProjectRow, userId: string) {
-  return project.owner_id === userId
-    ? "You"
-    : `User ${project.owner_id.slice(0, 8)}`;
-}
-
 function ProjectCard({
   project,
-  userId,
+  viewer,
+  ownerNames,
   previewMode,
 }: {
   project: ProjectRow;
-  userId: string;
+  viewer: ProjectViewer;
+  ownerNames: ReadonlyMap<string, string>;
   previewMode: boolean;
 }) {
   const archived = project.status === "archived";
@@ -68,7 +66,7 @@ function ProjectCard({
         <div>
           <dt className="text-caption text-muted">Owner</dt>
           <dd className="mt-1 truncate text-small text-secondary" title={project.owner_id}>
-            {ownerLabel(project, userId)}
+            {projectOwnerLabel(project.owner_id, viewer.userId, ownerNames)}
           </dd>
         </div>
         <div>
@@ -86,11 +84,13 @@ function ProjectCard({
         >
           Open project
         </Link>
-        <ProjectLifecycleForm
-          archived={archived}
-          previewMode={previewMode}
-          projectId={project.id}
-        />
+        {canManageProject(project, viewer) ? (
+          <ProjectLifecycleForm
+            archived={archived}
+            previewMode={previewMode}
+            projectId={project.id}
+          />
+        ) : null}
       </div>
     </article>
   );
@@ -108,12 +108,13 @@ export default async function ProjectsPage({
       : "active";
 
   const previewMode = await isDevelopmentPreview();
-  let userId: string;
+  let viewer: ProjectViewer;
+  let ownerNames = new Map<string, string>();
   let projects: ProjectRow[];
   let hasError = false;
 
   if (previewMode) {
-    userId = PREVIEW_PROFILE.id;
+    viewer = { userId: PREVIEW_PROFILE.id, role: PREVIEW_PROFILE.role };
     projects = PREVIEW_PROJECTS.filter((project) => {
       const matchesStatus = status === "all" || project.status === status;
       const matchesSearch = project.name
@@ -124,17 +125,13 @@ export default async function ProjectsPage({
   } else {
     const supabase = await createClient();
     const profile = await requireActiveProfile(supabase);
-    userId = profile.userId;
+    viewer = { userId: profile.userId, role: profile.role };
     let query = supabase
       .from("projects")
       .select(
         "id, name, description, status, owner_id, created_at, updated_at, archived_at",
       )
       .order("created_at", { ascending: false });
-
-    if (profile.role === "operator") {
-      query = query.eq("owner_id", profile.userId);
-    }
 
     if (status !== "all") {
       query = query.eq("status", status);
@@ -147,6 +144,7 @@ export default async function ProjectsPage({
     const result = await query;
     projects = result.data ?? [];
     hasError = Boolean(result.error);
+    ownerNames = await loadProfileNames(projects.map((project) => project.owner_id));
   }
 
   return (
@@ -259,7 +257,8 @@ export default async function ProjectsPage({
             <ProjectCard
               key={project.id}
               project={project}
-              userId={userId}
+              viewer={viewer}
+              ownerNames={ownerNames}
               previewMode={previewMode}
             />
           ))}

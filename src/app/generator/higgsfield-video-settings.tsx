@@ -110,8 +110,8 @@ export function HiggsfieldVideoSettings({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-3">
-        <label className="shrink-0 text-small font-medium text-secondary" htmlFor="video-model">
-          Video model
+        <label className="shrink-0 text-ui font-medium text-foreground" htmlFor="video-model">
+          <span className="mr-2 font-mono text-caption text-primary-action">04</span>Model
         </label>
         <select
           className="h-9 w-56 rounded-md border border-border bg-surface px-3 text-small text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"

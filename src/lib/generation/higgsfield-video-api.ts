@@ -1,4 +1,5 @@
 import { parseAssetKey } from "../assets";
+import type { HiggsfieldEstimateInput, HiggsfieldEstimateOutcome } from "./higgsfield-estimate-api";
 import {
   getHiggsfieldI2vModel,
   validateHiggsfieldI2vPrompt,
@@ -17,6 +18,17 @@ type CreateInput = {
   modelId: HiggsfieldI2vModel["id"];
   settings: Record<string, string | number | boolean>;
   idempotencyKey: string;
+  /** Approximate request location from the hosting platform, if any. */
+  location: string | null;
+};
+
+/** What a re-generation copies from an earlier job the actor owns. */
+export type RegenerationSource = {
+  modelId: string;
+  prompt: string;
+  projectId: string | null;
+  /** The stored job settings, including sourceAsset and optional endAsset. */
+  settings: Record<string, unknown>;
 };
 
 export type VideoJobSnapshot = {
@@ -42,7 +54,42 @@ type Dependencies = {
   run(jobId: string): Promise<void>;
   signOutput(actorId: string, job: VideoJobSnapshot): Promise<string | null>;
   createIdempotencyKey?(): string;
+  /** Stores the cost estimate and location on a new job; failures are tolerated. */
+  recordContext?(job: VideoJobSnapshot, input: CreateInput): Promise<void>;
+  getRegenerationSource?(actorId: string, jobId: string): Promise<RegenerationSource | null>;
+  estimate?(actorId: string, input: HiggsfieldEstimateInput): Promise<HiggsfieldEstimateOutcome>;
 };
+
+function headerText(value: string | null) {
+  if (!value) return null;
+  let text = value;
+  try { text = decodeURIComponent(value); } catch { /* keep the raw header */ }
+  text = text.replace(/[\p{Cc}\p{Cf}]/gu, "").trim();
+  return text ? text.slice(0, 60) : null;
+}
+
+/**
+ * Approximate location from the hosting platform's IP geolocation headers
+ * (Vercel sets these on every request). VPNs and proxies change the result.
+ */
+export function requestLocation(headers: Headers): string | null {
+  const parts = [
+    headerText(headers.get("x-vercel-ip-city")),
+    headerText(headers.get("x-vercel-ip-country-region")),
+    headerText(headers.get("x-vercel-ip-country")),
+  ].filter((part): part is string => Boolean(part));
+  const location = [...new Set(parts)].join(", ").slice(0, 120);
+  return location || null;
+}
+
+function assetFromSettings(value: unknown) {
+  if (!isRecord(value)) return null;
+  const { jobId, outputIndex } = value;
+  if (!isUuid(jobId) || typeof outputIndex !== "number" || !Number.isInteger(outputIndex) || outputIndex < 1 || outputIndex > 4) {
+    return null;
+  }
+  return { jobId, outputIndex };
+}
 
 function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -130,23 +177,33 @@ export function createHiggsfieldVideoHandlers(dependencies: Dependencies) {
       return json({ error: `Review the prompt (${model.promptMinLength}-${model.promptMaxLength} characters), owned source image, and request key.` }, 400);
     }
 
+    return createAndRun({
+      actorId,
+      projectId,
+      prompt,
+      sourceAssetId: assetId,
+      sourceJobId: (sourceKind === "history" ? asset : uploadedAsset)!.jobId,
+      sourceOutputIndex: (sourceKind === "history" ? asset : uploadedAsset)!.outputIndex,
+      endAsset,
+      modelId: model.id,
+      settings: settings.settings,
+      idempotencyKey,
+      location: requestLocation(request.headers),
+    });
+  }
+
+  async function createAndRun(input: CreateInput) {
     try {
-      const job = await dependencies.create({
-        actorId,
-        projectId,
-        prompt,
-        sourceAssetId: assetId,
-        sourceJobId: (sourceKind === "history" ? asset : uploadedAsset)!.jobId,
-        sourceOutputIndex: (sourceKind === "history" ? asset : uploadedAsset)!.outputIndex,
-        endAsset,
-        modelId: model.id,
-        settings: settings.settings,
-        idempotencyKey,
-      });
-      if (job.user_id !== actorId || job.provider !== "higgsfield" || job.model !== model.id) {
+      const job = await dependencies.create(input);
+      if (job.user_id !== input.actorId || job.provider !== "higgsfield" || job.model !== input.modelId) {
         return json({ error: "The created video job could not be verified." }, 403);
       }
-      try { await dependencies.run(job.id); } catch { /* The persisted job remains available for a later owner poll. */ }
+      // The estimate and location are informational; they never block the job.
+      const context = dependencies.recordContext
+        ? dependencies.recordContext(job, input).catch(() => undefined)
+        : Promise.resolve();
+      const run = dependencies.run(job.id).catch(() => undefined);
+      await Promise.all([context, run]);
       return json({ job: statusView(job, null) }, 202);
     } catch {
       return json({ error: "The video job could not be created. Verify the source asset and database lifecycle migration." }, 503);
@@ -193,5 +250,64 @@ export function createHiggsfieldVideoHandlers(dependencies: Dependencies) {
     return updated ? json({ job: statusView(updated, null) }, 202) : json({ error: "Video job was not found." }, 404);
   }
 
-  return { POST, GET, poll, cancel };
+  /**
+   * Re-generates one of the actor's own videos with the same prompt, source
+   * image, end frame, settings, and project. mode "estimate" only prices it.
+   */
+  async function regenerate(request: Request, jobId: string) {
+    if (!sameOrigin(request)) return json({ error: "Request origin could not be verified." }, 403);
+    const actorId = await dependencies.authenticate(request);
+    if (!actorId) return json({ error: "Authentication is required." }, 401);
+    if (!dependencies.ready()) return json({ error: "Higgsfield video output host allowlist is not configured." }, 503);
+    if (!isUuid(jobId) || !dependencies.getRegenerationSource) return json({ error: "Video job was not found." }, 404);
+    let payload: unknown;
+    try { payload = await request.json(); } catch { return json({ error: "Request body must be valid JSON." }, 400); }
+    if (!isRecord(payload) || (payload.mode !== "estimate" && payload.mode !== "create")) {
+      return json({ error: "Choose whether to estimate or create the re-generation." }, 400);
+    }
+
+    const original = await dependencies.getRegenerationSource(actorId, jobId);
+    if (!original) return json({ error: "Only your own completed videos can be re-generated." }, 404);
+    const model = getHiggsfieldI2vModel(original.modelId);
+    if (!model) return json({ error: "This video's model is no longer available." }, 409);
+    const { sourceAsset: rawSource, endAsset: rawEnd, ...rawSettings } = original.settings;
+    const source = assetFromSettings(rawSource);
+    const end = rawEnd === undefined ? null : assetFromSettings(rawEnd);
+    const settings = validateHiggsfieldI2vSettings(model, rawSettings);
+    if (!source || (rawEnd !== undefined && !end) || (end && !model.endFrameField) || !settings.ok ||
+      !validateHiggsfieldI2vPrompt(model, original.prompt)) {
+      return json({ error: `These settings are no longer valid for ${model.name}. Start a new video from the Generator.` }, 409);
+    }
+    const sourceAssetId = `${source.jobId}-${source.outputIndex}`;
+
+    if (payload.mode === "estimate") {
+      if (!dependencies.estimate) return json({ error: "Cost estimates are unavailable." }, 503);
+      const outcome = await dependencies.estimate(actorId, {
+        model,
+        settings: settings.settings,
+        sourceAssetId,
+        endAssetId: end ? `${end.jobId}-${end.outputIndex}` : null,
+      });
+      return outcome.ok
+        ? json({ modelId: model.id, modelName: model.name, usd: outcome.usd })
+        : json({ error: outcome.error }, outcome.status);
+    }
+
+    if (!isIdempotencyKey(payload.idempotencyKey)) return json({ error: "A request key is required." }, 400);
+    return createAndRun({
+      actorId,
+      projectId: original.projectId,
+      prompt: original.prompt,
+      sourceAssetId,
+      sourceJobId: source.jobId,
+      sourceOutputIndex: source.outputIndex,
+      endAsset: end,
+      modelId: model.id,
+      settings: settings.settings,
+      idempotencyKey: payload.idempotencyKey,
+      location: requestLocation(request.headers),
+    });
+  }
+
+  return { POST, GET, poll, cancel, regenerate };
 }

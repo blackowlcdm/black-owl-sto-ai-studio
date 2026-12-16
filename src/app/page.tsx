@@ -1,5 +1,6 @@
+import Image from "next/image";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { ErrorState } from "@/components/ui/error-state";
@@ -10,89 +11,20 @@ import {
   PREVIEW_GENERATION_HISTORY,
   PREVIEW_PROJECTS,
 } from "@/lib/development-preview-data";
+import { HIGGSFIELD_I2V_MODELS } from "@/lib/generation/providers/higgsfield-i2v-catalog";
+import { loadRecentMedia, mediaFromJobs, type HomeMedia } from "@/lib/home-media";
 import { formatDateTime, JOB_STATUS_DISPLAY } from "@/lib/job-status";
 import { createClient } from "@/lib/supabase/server";
 import type { GenerationJobStatus } from "@/lib/supabase/database.types";
 
-type QuickActionIconName = "image" | "video" | "projects" | "assets";
-
-const quickActionIcons: Record<QuickActionIconName, ReactNode> = {
-  image: (
-    <>
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <circle cx="8.5" cy="9" r="1.5" />
-      <path d="m21 15-5-5L5 20" />
-    </>
-  ),
-  video: (
-    <>
-      <rect x="3" y="5" width="13" height="14" rx="2" />
-      <path d="m16 10 5-3v10l-5-3" />
-    </>
-  ),
-  projects: (
-    <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H10l2 2h7.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10Z" />
-  ),
-  assets: (
-    <>
-      <path d="M4 4h16v16H4z" />
-      <path d="m4 15 5-5 4 4 2-2 5 5M8.5 8.5h.01" />
-    </>
-  ),
-};
-
-function QuickActionIcon({ name }: { name: QuickActionIconName }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className="size-4 shrink-0"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {quickActionIcons[name]}
-    </svg>
-  );
-}
-
-const quickActions: {
-  label: string;
-  description: string;
-  href: string;
-  icon: QuickActionIconName;
-}[] = [
-  {
-    label: "Generate Image",
-    description: "Image workflow",
-    href: "/generator",
-    icon: "image",
-  },
-  {
-    label: "Image to Video",
-    description: "Video workflow",
-    href: "/generator?workflow=video",
-    icon: "video",
-  },
-  {
-    label: "Projects",
-    description: "Create and manage",
-    href: "/projects",
-    icon: "projects",
-  },
-  {
-    label: "Asset Library",
-    description: "Completed outputs",
-    href: "/assets",
-    icon: "assets",
-  },
-];
-
 const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring";
 
+const modelFamilies = [...new Set(HIGGSFIELD_I2V_MODELS.map((model) => model.family))].map((family) => ({
+  family,
+  count: HIGGSFIELD_I2V_MODELS.filter((model) => model.family === family).length,
+}));
+const endFrameModelCount = HIGGSFIELD_I2V_MODELS.filter((model) => model.endFrameField).length;
 
 function buildPreviewData(): DashboardData {
   const jobs = PREVIEW_GENERATION_HISTORY;
@@ -130,80 +62,32 @@ function buildPreviewData(): DashboardData {
 export default async function Home() {
   const previewMode = await isDevelopmentPreview();
   let data: DashboardData | null = null;
+  let media: HomeMedia[] = [];
   let isAdmin = false;
 
   if (previewMode) {
     data = buildPreviewData();
+    media = mediaFromJobs(PREVIEW_GENERATION_HISTORY.filter((job) => job.status === "completed"));
   } else {
     const supabase = await createClient();
     const profile = await requireActiveProfile(supabase);
     isAdmin = profile.role === "admin";
     try {
-      data = await loadDashboardData(supabase, profile);
+      [data, media] = await Promise.all([
+        loadDashboardData(supabase, profile),
+        loadRecentMedia(supabase),
+      ]);
     } catch {
       data = null;
     }
   }
 
   return (
-    <main
-      id="main"
-      className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-8 px-4 py-6 sm:px-6 sm:py-8 lg:px-8"
-    >
-      <header className="flex flex-col justify-between gap-4 border-b border-border-subtle pb-6 sm:flex-row sm:items-end">
-        <div>
-          <p className="text-caption font-medium tracking-[0.16em] text-accent uppercase">
-            Workspace overview
-          </p>
-          <h1 className="mt-2 text-h1 font-semibold tracking-tight text-foreground">
-            Dashboard
-          </h1>
-          <p className="mt-2 max-w-2xl text-body text-secondary">
-            {isAdmin
-              ? "Generation activity and projects across the workspace."
-              : "Your generation activity and projects."}
-          </p>
-        </div>
-        {previewMode ? (
-          <Badge variant="warning" className="w-fit">
-            Development preview data
-          </Badge>
-        ) : null}
-      </header>
-
-      <nav aria-labelledby="quick-actions-title" className="space-y-4">
-        <h2
-          id="quick-actions-title"
-          className="text-h3 font-semibold text-foreground"
-        >
-          Quick actions
-        </h2>
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {quickActions.map((action) => (
-            <li key={action.href}>
-              <Link
-                href={action.href}
-                className={`flex h-full items-center gap-3 rounded-md border border-border-subtle bg-surface px-4 py-3 text-foreground transition-colors hover:border-border hover:bg-surface-elevated ${focusRing}`}
-              >
-                <span className="inline-flex size-8 items-center justify-center rounded-md bg-surface-elevated text-accent">
-                  <QuickActionIcon name={action.icon} />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-ui font-medium">
-                    {action.label}
-                  </span>
-                  <span className="block text-small text-muted">
-                    {action.description}
-                  </span>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
+    <main id="main" className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-16 px-4 py-8 sm:px-6 sm:py-12 lg:px-10">
+      <Hero featured={media[0] ?? null} previewMode={previewMode} />
 
       {data ? (
-        <DashboardBody data={data} />
+        <BentoGrid data={data} media={media} isAdmin={isAdmin} />
       ) : (
         <ErrorState
           title="Dashboard data could not be loaded"
@@ -218,148 +102,375 @@ export default async function Home() {
           }
         />
       )}
-
     </main>
   );
 }
 
-function DashboardBody({ data }: { data: DashboardData }) {
-  const stats = [
-    { label: "Total generations", value: data.stats.total, tone: "text-foreground" },
-    { label: "Completed", value: data.stats.completed, tone: "text-primary-action" },
-    { label: "In progress", value: data.stats.inProgress, tone: "text-accent" },
-    { label: "Failed", value: data.stats.failed, tone: "text-red-300" },
-  ];
-
+function Hero({ featured, previewMode }: { featured: HomeMedia | null; previewMode: boolean }) {
   return (
-    <>
-      <section aria-labelledby="overview-title" className="space-y-4">
-        <h2 id="overview-title" className="text-h3 font-semibold text-foreground">
-          Overview
-        </h2>
-        <dl className="grid grid-cols-2 gap-5 lg:grid-cols-4 lg:gap-6">
-          {stats.map((stat) => (
-            <div
-              key={stat.label}
-              className="border-l-2 border-border-subtle py-1 pl-4"
-            >
-              <dt className="text-ui text-muted">{stat.label}</dt>
-              <dd className={`mt-1 text-h2 font-semibold tabular-nums ${stat.tone}`}>
-                {stat.value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      <div className="grid gap-8 border-t border-border-subtle pt-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <section aria-labelledby="recent-projects-title" className="min-w-0">
-          <div className="mb-3 flex items-baseline justify-between gap-3">
-            <h2
-              id="recent-projects-title"
-              className="text-h3 font-semibold text-foreground"
-            >
-              Recent projects
-            </h2>
-            <Link
-              href="/projects"
-              className={`rounded-sm text-small text-muted hover:text-foreground ${focusRing}`}
-            >
-              View all
-            </Link>
-          </div>
-          {data.recentProjects.length === 0 ? (
-            <EmptyListMessage>
-              No active projects yet.{" "}
-              <Link
-                href="/projects/new"
-                className={`rounded-sm text-foreground underline underline-offset-4 ${focusRing}`}
-              >
-                Create a project
-              </Link>
-            </EmptyListMessage>
-          ) : (
-            <ul className="divide-y divide-border-subtle">
-              {data.recentProjects.map((project) => (
-                <li key={project.id}>
-                  <Link
-                    href={`/projects/${project.id}`}
-                    className={`flex min-w-0 items-center justify-between gap-3 rounded-sm py-3 hover:bg-surface/60 ${focusRing}`}
-                  >
-                    <span className="truncate text-ui font-medium text-foreground">
-                      {project.name}
-                    </span>
-                    <span className="shrink-0 text-small text-muted">
-                      Updated {formatDateTime(project.updatedAt)}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section aria-labelledby="recent-generations-title" className="min-w-0">
-          <div className="mb-3 flex items-baseline justify-between gap-3">
-            <h2
-              id="recent-generations-title"
-              className="text-h3 font-semibold text-foreground"
-            >
-              Recent generations
-            </h2>
-            <Link
-              href="/assets"
-              className={`rounded-sm text-small text-muted hover:text-foreground ${focusRing}`}
-            >
-              Asset Library
-            </Link>
-          </div>
-          {data.recentJobs.length === 0 ? (
-            <EmptyListMessage>
-              No generations yet.{" "}
-              <Link
-                href="/generator"
-                className={`rounded-sm text-foreground underline underline-offset-4 ${focusRing}`}
-              >
-                Open the Generator
-              </Link>
-            </EmptyListMessage>
-          ) : (
-            <ul className="divide-y divide-border-subtle">
-              {data.recentJobs.map((job) => {
-                const status = JOB_STATUS_DISPLAY[job.status];
-                return (
-                  <li key={job.id} className="flex items-start gap-3 py-3">
-                    <span
-                      aria-hidden="true"
-                      className={`mt-1.5 size-2 shrink-0 rounded-full ${status.dot}`}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-ui font-medium text-foreground">
-                        {job.prompt}
-                      </p>
-                      <p className="mt-1 text-small text-muted">
-                        {job.projectName ?? "No project"} ·{" "}
-                        {formatDateTime(job.createdAt)}
-                      </p>
-                    </div>
-                    <Badge variant={status.variant} className="shrink-0">
-                      {status.label}
-                    </Badge>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+    <section aria-labelledby="home-title" className="grid gap-10 lg:grid-cols-12">
+      <div className="lg:col-span-12">
+        <p className="flex flex-wrap items-center gap-3 font-mono text-caption tracking-[0.18em] text-muted uppercase">
+          <span aria-hidden="true" className="inline-block h-px w-8 bg-primary-action" />
+          STO AI Studio
+          <span aria-hidden="true">/</span>
+          Image &amp; video
+          {previewMode ? <Badge variant="warning">Preview data</Badge> : null}
+        </p>
+        <h1 id="home-title" className="mt-8 text-hero text-foreground">
+          Make it
+          <br />
+          <span className="inline-block pl-[1.2em]">move</span>
+          <span className="text-primary-action">.</span>
+        </h1>
       </div>
-    </>
+      <div className="flex flex-col justify-end gap-8 lg:col-span-4">
+          <p className="max-w-sm text-body-large font-light text-secondary">
+            One workspace for the Black Owl visual team: generate stills, animate them with{" "}
+            {HIGGSFIELD_I2V_MODELS.length} video models, and review everything the team makes.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              className={`group inline-flex h-11 items-center gap-3 rounded-md bg-primary-action px-5 text-ui font-semibold text-primary-action-foreground transition-colors hover:bg-primary-action/90 ${focusRing}`}
+              href="/generator?workflow=video"
+            >
+              Start generating
+              <Arrow />
+            </Link>
+            <Link
+              className={`inline-flex h-11 items-center rounded-md border border-border px-5 text-ui font-medium text-foreground transition-colors hover:border-foreground/40 ${focusRing}`}
+              href="/review"
+            >
+              Review Studio
+            </Link>
+          </div>
+      </div>
+
+      <figure className="lg:col-span-8">
+        <div className="relative aspect-[16/9] overflow-hidden rounded-lg border border-border-subtle bg-surface">
+          {featured ? (
+            <MediaFill media={featured} priority />
+          ) : (
+            <div className="flex h-full flex-col justify-between p-6">
+              <span className="text-[clamp(4rem,10vw,9rem)] leading-none font-bold tracking-tighter text-surface-elevated" aria-hidden="true">00</span>
+              <p className="max-w-56 text-small font-light text-muted">
+                Your latest finished image or video will be framed here.
+              </p>
+            </div>
+          )}
+        </div>
+        <figcaption className="mt-3 flex items-start justify-between gap-4 font-mono text-caption tracking-[0.12em] text-muted uppercase">
+          <span>{featured ? "Latest output" : "No output yet"}</span>
+          {featured ? (
+            <span className="text-right">{featured.modelName} · {formatDateTime(featured.completedAt)}</span>
+          ) : null}
+        </figcaption>
+      </figure>
+    </section>
   );
 }
 
-function EmptyListMessage({ children }: { children: ReactNode }) {
+function BentoGrid({ data, media, isAdmin }: { data: DashboardData; media: HomeMedia[]; isAdmin: boolean }) {
   return (
-    <p className="rounded-md border border-dashed border-border-subtle px-4 py-6 text-ui text-muted">
+    <section aria-labelledby="bento-title" className="space-y-6">
+      <div className="flex items-end justify-between gap-4 border-b border-border pb-4">
+        <h2 id="bento-title" className="text-h2 text-foreground">
+          {isAdmin ? "The studio, right now" : "Your studio, right now"}
+        </h2>
+        <p className="hidden font-mono text-caption tracking-[0.14em] text-muted uppercase sm:block">
+          {isAdmin ? "Whole workspace" : "Your work"}
+        </p>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-6 lg:grid-cols-12">
+        <GeneratorTile />
+        <ActivityTile data={data} />
+        <ModelsTile />
+        <GenerationsTile data={data} media={media} />
+        <AssetsTile completed={data.stats.completed} media={media} />
+        <ProjectsTile data={data} />
+      </div>
+    </section>
+  );
+}
+
+function Tile({
+  className,
+  label,
+  index,
+  children,
+}: {
+  className: string;
+  label: string;
+  index: string;
+  children: ReactNode;
+}) {
+  return (
+    <article
+      aria-label={label}
+      className={`group/tile relative flex flex-col overflow-hidden rounded-lg border border-border-subtle bg-surface p-5 transition-colors hover:border-border sm:p-6 ${className}`}
+    >
+      <p className="flex items-center justify-between font-mono text-caption tracking-[0.16em] text-muted uppercase">
+        <span>{label}</span>
+        <span aria-hidden="true">{index}</span>
+      </p>
+      {children}
+    </article>
+  );
+}
+
+function GeneratorTile() {
+  return (
+    <Tile className="md:col-span-6 lg:col-span-7 lg:row-span-2" index="01" label="AI Generator">
+      <div className="mt-10 flex flex-1 flex-col justify-between gap-10">
+        <h3 className="max-w-md text-display leading-none tracking-tight text-foreground">
+          Still frame in.
+          <br />
+          <span className="text-secondary">Motion out.</span>
+        </h3>
+        <div className="grid gap-px overflow-hidden rounded-md border border-border-subtle bg-border-subtle sm:grid-cols-3">
+          <GeneratorLink href="/generator" title="Image" detail="Text to image" />
+          <GeneratorLink href="/generator?workflow=video" title="Image → Video" detail={`${HIGGSFIELD_I2V_MODELS.length} models`} />
+          <GeneratorLink href="/generator?workflow=video" title="First → Last" detail={`${endFrameModelCount} models with end frames`} />
+        </div>
+      </div>
+    </Tile>
+  );
+}
+
+function GeneratorLink({ href, title, detail }: { href: string; title: string; detail: string }) {
+  return (
+    <Link
+      className={`group flex flex-col gap-6 bg-surface p-4 transition-colors hover:bg-surface-elevated ${focusRing}`}
+      href={href}
+    >
+      <span className="flex items-center justify-between text-ui font-semibold text-foreground">
+        {title}
+        <Arrow />
+      </span>
+      <span className="font-mono text-caption tracking-[0.1em] text-muted uppercase">{detail}</span>
+    </Link>
+  );
+}
+
+function ActivityTile({ data }: { data: DashboardData }) {
+  const { total, completed, inProgress, failed } = data.stats;
+  const rows = [
+    { label: "Completed", value: completed, bar: "bg-foreground" },
+    { label: "In progress", value: inProgress, bar: "bg-primary-action" },
+    { label: "Failed", value: failed, bar: "bg-muted" },
+  ];
+  return (
+    <Tile className="md:col-span-3 lg:col-span-5" index="02" label="Creative activity">
+      <p className="mt-6 text-[clamp(4rem,8vw,6.5rem)] leading-[0.85] font-bold tracking-tighter text-foreground tabular-nums">
+        {total}
+      </p>
+      <p className="mt-2 text-small font-light text-secondary">generations in total</p>
+      <dl className="mt-6 space-y-2">
+        {rows.map((row) => (
+          <div key={row.label} className="grid grid-cols-[6.5rem_1fr_2rem] items-center gap-3 text-small">
+            <dt className="text-muted">{row.label}</dt>
+            <dd className="h-1 overflow-hidden rounded-full bg-surface-elevated" aria-hidden="true">
+              <span
+                className={`block h-full ${row.bar}`}
+                style={{ width: `${total ? Math.max(2, (row.value / total) * 100) : 0}%` }}
+              />
+            </dd>
+            <dd className="text-right font-mono text-foreground tabular-nums">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Tile>
+  );
+}
+
+function ModelsTile() {
+  return (
+    <Tile className="md:col-span-3 lg:col-span-5" index="03" label="Model collection">
+      <ul className="mt-6 flex flex-wrap gap-2">
+        {modelFamilies.map(({ family, count }) => (
+          <li key={family}>
+            <Link
+              className={`inline-flex items-center gap-2 rounded-full border border-border px-3 py-1.5 text-small text-foreground transition-colors hover:border-primary-action hover:text-primary-action ${focusRing}`}
+              href="/generator?workflow=video"
+            >
+              {family}
+              <span className="font-mono text-caption text-muted">{String(count).padStart(2, "0")}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-auto pt-6 text-small font-light text-secondary">
+        {HIGGSFIELD_I2V_MODELS.length} image-to-video models through Higgsfield.
+      </p>
+    </Tile>
+  );
+}
+
+function GenerationsTile({ data, media }: { data: DashboardData; media: HomeMedia[] }) {
+  const strip = media.slice(0, 4);
+  return (
+    <Tile className="md:col-span-6 lg:col-span-8" index="04" label="Recent generations">
+      {strip.length ? (
+        <ul className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {strip.map((item, position) => (
+            <li
+              key={item.id}
+              className={`relative overflow-hidden rounded-md bg-surface-elevated ${position === 0 ? "aspect-[3/4]" : "aspect-square sm:mt-8"}`}
+            >
+              <MediaFill media={item} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {data.recentJobs.length === 0 ? (
+        <EmptyNote>
+          Nothing generated yet.{" "}
+          <Link className={`rounded-sm text-foreground underline underline-offset-4 ${focusRing}`} href="/generator">
+            Open the Generator
+          </Link>
+        </EmptyNote>
+      ) : (
+        <ul className="mt-6 divide-y divide-border-subtle border-t border-border-subtle">
+          {data.recentJobs.slice(0, 4).map((job) => {
+            const status = JOB_STATUS_DISPLAY[job.status];
+            return (
+              <li key={job.id} className="grid grid-cols-[1fr_auto] items-center gap-4 py-2.5">
+                <p className="truncate text-small text-foreground">{job.prompt}</p>
+                <span className="flex items-center gap-2 font-mono text-caption tracking-[0.08em] text-muted uppercase">
+                  <span aria-hidden="true" className={`size-1.5 rounded-full ${status.dot}`} />
+                  {status.label}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Tile>
+  );
+}
+
+function AssetsTile({ completed, media }: { completed: number; media: HomeMedia[] }) {
+  const stack = media.slice(0, 3);
+  return (
+    <Tile className="md:col-span-6 lg:col-span-4" index="05" label="Asset library">
+      <Link className={`mt-6 flex flex-1 flex-col justify-between gap-8 rounded-md ${focusRing}`} href="/assets">
+        <div className="relative h-36">
+          {stack.length ? (
+            stack.map((item, position) => (
+              <span
+                key={item.id}
+                className="absolute top-0 h-32 w-28 overflow-hidden rounded-md border border-background bg-surface-elevated shadow-lg transition-transform duration-300 group-hover/tile:translate-x-[var(--spread)] motion-reduce:transition-none"
+                style={{ left: `${position * 2.25}rem`, rotate: `${(position - 1) * 4}deg`, "--spread": `${position * 0.75}rem` } as CSSProperties}
+              >
+                <MediaFill media={item} />
+              </span>
+            ))
+          ) : (
+            <span className="flex h-32 w-28 items-center justify-center rounded-md border border-dashed border-border text-caption text-muted">
+              Empty
+            </span>
+          )}
+        </div>
+        <span className="flex items-end justify-between gap-4">
+          <span>
+            <span className="block text-display leading-none font-bold tracking-tight text-foreground tabular-nums">{completed}</span>
+            <span className="mt-1 block text-small font-light text-secondary">finished outputs</span>
+          </span>
+          <span className="group inline-flex items-center gap-2 text-ui font-medium text-foreground">
+            Browse <Arrow />
+          </span>
+        </span>
+      </Link>
+    </Tile>
+  );
+}
+
+function ProjectsTile({ data }: { data: DashboardData }) {
+  return (
+    <Tile className="md:col-span-6 lg:col-span-12" index="06" label="Recent projects">
+      {data.recentProjects.length === 0 ? (
+        <EmptyNote>
+          No active projects yet.{" "}
+          <Link className={`rounded-sm text-foreground underline underline-offset-4 ${focusRing}`} href="/projects/new">
+            Create a project
+          </Link>
+        </EmptyNote>
+      ) : (
+        <ol className="mt-6 grid gap-px overflow-hidden rounded-md border border-border-subtle bg-border-subtle sm:grid-cols-2 lg:grid-cols-5">
+          {data.recentProjects.map((project, position) => (
+            <li key={project.id}>
+              <Link
+                className={`flex h-full flex-col justify-between gap-8 bg-surface p-4 transition-colors hover:bg-surface-elevated ${focusRing}`}
+                href={`/projects/${project.id}`}
+              >
+                <span className="font-mono text-caption text-muted">{String(position + 1).padStart(2, "0")}</span>
+                <span className="min-w-0">
+                  <span className="block truncate text-body font-semibold text-foreground">{project.name}</span>
+                  <span className="mt-1 block text-caption font-light text-muted">
+                    Updated {formatDateTime(project.updatedAt)}
+                  </span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ol>
+      )}
+      <Link
+        className={`group mt-4 inline-flex w-fit items-center gap-2 rounded-sm text-small text-secondary hover:text-foreground ${focusRing}`}
+        href="/projects"
+      >
+        All projects <Arrow />
+      </Link>
+    </Tile>
+  );
+}
+
+function MediaFill({ media, priority = false }: { media: HomeMedia; priority?: boolean }) {
+  return media.kind === "video" ? (
+    <video
+      aria-label={media.prompt}
+      autoPlay
+      className="absolute inset-0 h-full w-full object-cover"
+      loop
+      muted
+      playsInline
+      preload="metadata"
+      src={media.url}
+    />
+  ) : (
+    <Image
+      alt={media.prompt}
+      className="object-cover transition-transform duration-500 group-hover/tile:scale-[1.03] motion-reduce:transition-none"
+      fill
+      priority={priority}
+      sizes="(max-width: 1024px) 100vw, 40vw"
+      src={media.url}
+      unoptimized
+    />
+  );
+}
+
+function Arrow() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-4 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.6"
+      viewBox="0 0 24 24"
+    >
+      <path d="M5 12h14M13 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+function EmptyNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="mt-6 rounded-md border border-dashed border-border-subtle px-4 py-6 text-ui text-muted">
       {children}
     </p>
   );

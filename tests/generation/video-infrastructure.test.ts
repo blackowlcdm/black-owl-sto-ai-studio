@@ -111,6 +111,8 @@ function completedSourceJob(overrides: Partial<GenerationJobRow> = {}): Generati
     lease_expires_at: null,
     submitted_at: null,
     cancel_requested_at: null,
+    estimated_cost_usd: null,
+    request_location: null,
     provider_correlation_id: null,
     provider_expires_at: null,
     cancel_unavailable_at: null,

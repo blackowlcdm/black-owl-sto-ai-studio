@@ -106,7 +106,7 @@ remote database.
 
 ## 4. Existing conventions and boundaries
 
-- The UI uses a dark palette and shared CSS tokens: canvas `#111315`, surface `#1B1E20`, elevated surface `#222529`, primary action `#C8F169`, action foreground `#111315`, brand accent `#C5A36A`, primary text `#F2F3EF`, secondary text `#B0B4B8`, and muted text `#858A90`. The gold accent and existing border colors are provisional; see [`globals.css`](../src/app/globals.css).
+- The UI uses a dark editorial palette and shared CSS tokens: canvas `#0A0A0A`, surface `#121212`, elevated surface `#1B1A19`, primary action and accent `#FF5A1F` with `#0A0A0A` foreground, primary text `#F3EFE8`, secondary text `#B9B3A9`, muted text `#7D7870`, borders `#2B2926` and `#1D1C1A`. Type: Space Grotesk (300–700) for UI and H2/H3, Geist Mono for labels, and `font-display` Akony for H1. Akony is not bundled or licensed in the repo, so it falls back to Space Grotesk unless installed locally; see [`globals.css`](../src/app/globals.css).
 - Space Grotesk is used for headings; Geist for UI/body; Geist Mono is mapped for monospace.
 - The Dashboard configuration panel reports setting presence only; it is not evidence that providers, storage, or the worker are healthy.
 - Feature code and migrations do not prove a Supabase project is connected, migrations are applied, or provider requests work.

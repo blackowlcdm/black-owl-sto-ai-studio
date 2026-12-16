@@ -2,7 +2,12 @@ import "server-only";
 
 import { getAuthState } from "@/lib/auth";
 import { createVideoGenerationJob } from "@/lib/generation/create-video-job";
-import { createHiggsfieldEstimateHandler } from "@/lib/generation/higgsfield-estimate-api";
+import {
+  createHiggsfieldEstimateHandler,
+  createHiggsfieldEstimator,
+  type HiggsfieldEstimatorDependencies,
+} from "@/lib/generation/higgsfield-estimate-api";
+import { getHiggsfieldI2vModel } from "@/lib/generation/providers/higgsfield-i2v-catalog";
 import { createHiggsfieldVideoHandlers, type VideoJobSnapshot } from "@/lib/generation/higgsfield-video-api";
 import { parseVideoOutputHosts } from "@/lib/generation/video-output-hosts";
 import { runHiggsfieldVideoJob } from "@/lib/generation/higgsfield-video-worker";
@@ -46,8 +51,7 @@ export function isHiggsfieldVideoReady() {
   }
 }
 
-export const estimateVideoCost = createHiggsfieldEstimateHandler({
-  authenticate: authenticateActiveUser,
+const estimatorDependencies: HiggsfieldEstimatorDependencies = {
   credentials() {
     const config = resolveHiggsfieldCredentialConfig(process.env);
     return config.ok ? config.value.credentials : null;
@@ -63,7 +67,13 @@ export const estimateVideoCost = createHiggsfieldEstimateHandler({
       allowedStorageHosts: [storageHost],
     });
   },
+};
+
+export const estimateVideoCost = createHiggsfieldEstimateHandler({
+  authenticate: authenticateActiveUser,
+  ...estimatorDependencies,
 });
+const estimateOwnedVideo = createHiggsfieldEstimator(estimatorDependencies);
 
 export const videoJobHandlers = createHiggsfieldVideoHandlers({
   authenticate: authenticateActiveUser,
@@ -99,6 +109,35 @@ export const videoJobHandlers = createHiggsfieldVideoHandlers({
     return data;
   },
   async run(jobId) { await runHiggsfieldVideoJob(jobId); },
+  async recordContext(job, input) {
+    const model = getHiggsfieldI2vModel(input.modelId);
+    const estimate = model
+      ? await estimateOwnedVideo(input.actorId, {
+        model,
+        settings: input.settings,
+        sourceAssetId: input.sourceAssetId,
+        endAssetId: input.endAsset ? `${input.endAsset.jobId}-${input.endAsset.outputIndex}` : null,
+      })
+      : null;
+    const usd = estimate?.ok ? Number(estimate.usd) : null;
+    if (usd === null && !input.location) return;
+    const { error } = await createServiceClient().rpc("record_video_job_context", {
+      p_job_id: job.id,
+      p_estimated_cost_usd: usd,
+      p_request_location: input.location,
+    });
+    if (error) console.error("Video job context could not be recorded.", error.code);
+  },
+  async getRegenerationSource(actorId, jobId) {
+    const client = await createClient();
+    const { data, error } = await client.from("generation_jobs").select("*")
+      .eq("id", jobId).eq("user_id", actorId).eq("provider", "higgsfield").eq("status", "completed").maybeSingle();
+    if (error) throw new Error("Video job lookup failed.");
+    return data
+      ? { modelId: data.model, prompt: data.prompt, projectId: data.project_id, settings: data.settings ?? {} }
+      : null;
+  },
+  estimate: estimateOwnedVideo,
   async signOutput(actorId, job) {
     const metadata = job.result_metadata;
     if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;

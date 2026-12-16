@@ -10,6 +10,7 @@ import {
 } from "@/lib/development-preview-data";
 import { toGenerationJobView } from "@/lib/generation/results";
 import { isUuid } from "@/lib/prompts";
+import { loadReviewPrompt } from "@/lib/review-studio";
 import { createClient } from "@/lib/supabase/server";
 import type { PromptTemplateRow } from "@/lib/supabase/database.types";
 import { GeneratorWorkspace } from "./generator-workspace";
@@ -19,6 +20,7 @@ type GeneratorPageProps = {
     projectId?: string;
     promptId?: string;
     workflow?: string;
+    fromVideo?: string;
   }>;
 };
 
@@ -29,6 +31,7 @@ export default async function GeneratorPage({
     projectId: requestedProjectId,
     promptId: requestedPromptId,
     workflow: requestedWorkflow,
+    fromVideo: requestedVideoId,
   } = await searchParams;
   const initialWorkflow = requestedWorkflow === "video" ? "video" : "image";
   const previewMode = await isDevelopmentPreview();
@@ -108,6 +111,11 @@ export default async function GeneratorPage({
   let selectedPrompt: PromptTemplateRow | null = null;
   let promptLoadError: string | null = null;
 
+  // "Use prompt" from Review Studio: prefill the motion prompt and model.
+  const videoPrompt = requestedVideoId && isUuid(requestedVideoId)
+    ? await loadReviewPrompt(supabase, requestedVideoId)
+    : null;
+
   if (requestedPromptId) {
     if (!isUuid(requestedPromptId)) {
       promptLoadError = "That saved prompt could not be found.";
@@ -134,7 +142,7 @@ export default async function GeneratorPage({
 
   return (
     <GeneratorWorkspace
-      key={`${requestedPromptId ?? "default"}-${initialWorkflow}`}
+      key={`${requestedPromptId ?? "default"}-${initialWorkflow}-${videoPrompt ? requestedVideoId : ""}`}
       databaseError={
         projectsResult.error || jobsResult.error
           ? "Generation data could not be loaded. Confirm the Project and AI Generation migrations are applied."
@@ -154,6 +162,8 @@ export default async function GeneratorPage({
         geminiImageProvider.isConfigured()
       }
       liveVideoGeneration={isHiggsfieldVideoReady()}
+      initialMotionPrompt={videoPrompt?.prompt ?? ""}
+      initialHiggsfieldModelId={videoPrompt?.modelId ?? null}
     />
   );
 }

@@ -60,10 +60,10 @@ export function HiggsfieldEndFramePicker({
   const localSelection = selected?.kind === "local" ? selected : null;
 
   return (
-    <section aria-labelledby="video-end-frame-heading" className="space-y-2 border-t border-border-subtle pt-2">
+    <section aria-labelledby="video-end-frame-heading" className="space-y-2">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-small font-medium text-secondary" id="video-end-frame-heading">
-          End frame <span className="font-normal text-muted">(optional)</span>
+        <h3 className="text-ui font-medium text-foreground" id="video-end-frame-heading">
+          <span className="mr-2 font-mono text-caption text-primary-action">02</span>Last frame <span className="font-normal text-muted">(optional)</span>
         </h3>
         {selected ? (
           <Button disabled={disabled} onClick={() => onSelect(null)} size="sm" type="button" variant="ghost">

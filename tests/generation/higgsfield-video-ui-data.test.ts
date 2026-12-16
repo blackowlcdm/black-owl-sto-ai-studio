@@ -22,6 +22,8 @@ const videoJob: GenerationJobRow = {
   completed_at: "2026-12-16T00:02:00.000Z", idempotency_key: null, attempt_count: 0, max_attempts: 3,
   available_at: "2026-12-16T00:00:00.000Z", lease_token: null, lease_expires_at: null, submitted_at: null,
   cancel_requested_at: null,
+  estimated_cost_usd: null,
+  request_location: null,
 };
 
 function model(id: string) {

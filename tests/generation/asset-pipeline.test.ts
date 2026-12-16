@@ -67,6 +67,8 @@ const job: GenerationJobRow = {
   lease_expires_at: null,
   submitted_at: null,
   cancel_requested_at: null,
+  estimated_cost_usd: null,
+  request_location: null,
 };
 
 test("image persistence stores validated PNG/JPEG outputs under owner/job scoped paths", async () => {

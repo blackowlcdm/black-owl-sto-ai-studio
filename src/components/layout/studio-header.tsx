@@ -1,3 +1,8 @@
+"use client";
+
+import { useSyncExternalStore } from "react";
+import Link from "next/link";
+
 import { site } from "@/lib/site";
 import { Button, IconButton } from "@/components/ui/button";
 import { signOutAction } from "@/app/actions";
@@ -29,13 +34,35 @@ function NavigationMenuIcon({ isOpen }: { isOpen: boolean }) {
   );
 }
 
+function subscribeToMinute(callback: () => void) {
+  const timer = window.setInterval(callback, 15_000);
+  return () => window.clearInterval(timer);
+}
+
+/** Studio clock in Western Indonesia Time; empty during server render. */
+function StudioClock() {
+  const time = useSyncExternalStore(
+    subscribeToMinute,
+    () => new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta",
+    }).format(new Date()),
+    () => "",
+  );
+  if (!time) return null;
+  return (
+    <p className="hidden font-mono text-caption tracking-[0.14em] text-muted uppercase sm:block">
+      Jakarta <span className="text-foreground tabular-nums">{time}</span> WIB
+    </p>
+  );
+}
+
 export function StudioHeader({
   mobileNavigationOpen,
   onMobileNavigationToggle,
   previewMode,
 }: StudioHeaderProps) {
   return (
-    <header className="flex min-h-16 items-center gap-3 border-b border-accent/35 px-4 py-3 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-30 flex min-h-14 items-center gap-4 border-b border-border-subtle bg-background/90 px-4 py-2 backdrop-blur-sm sm:px-6 lg:px-10">
       <IconButton
         aria-label={
           mobileNavigationOpen ? "Close navigation" : "Open navigation"
@@ -48,14 +75,19 @@ export function StudioHeader({
         size="md"
         variant="ghost"
       />
-      <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-3">
-        <p className="text-xs tracking-[0.2em] text-muted uppercase">
-          {site.organization}
-        </p>
-        <p className="text-sm text-foreground">{site.name}</p>
+      <Link
+        className="flex min-w-0 items-baseline gap-2 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus-ring"
+        href="/"
+      >
+        <span className="text-ui font-bold tracking-[0.08em] whitespace-nowrap text-foreground uppercase">{site.organization}</span>
+        <span aria-hidden="true" className="text-primary-action">●</span>
+        <span className="hidden truncate font-mono sm:inline text-caption tracking-[0.14em] text-muted uppercase">{site.name}</span>
+      </Link>
+      <div className="ml-auto flex items-center gap-4">
+        <StudioClock />
       </div>
       {!previewMode ? (
-        <form action={signOutAction} className="ml-auto">
+        <form action={signOutAction}>
           <Button size="sm" type="submit" variant="ghost">
             Sign out
           </Button>
